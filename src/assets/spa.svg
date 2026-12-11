@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300">
+  <defs>
+    <linearGradient id="sunset" x2="0" y2="1"><stop stop-color="#e79783"/><stop offset="1" stop-color="#ffe2a9"/></linearGradient>
+    <linearGradient id="pool" x2="0" y2="1"><stop stop-color="#68b9ac"/><stop offset="1" stop-color="#266574"/></linearGradient>
+    <path id="leaf" d="M0 0C-17-25-10-59 1-81 19-43 15-15 0 0"/>
+  </defs>
+  <path fill="url(#sunset)" d="M0 0h420v204H0z"/>
+  <circle cx="145" cy="119" r="63" fill="#fff0c1"/>
+  <path fill="#d78a73" d="M0 117Q59 127 140 172T325 152L420 121v85H0"/>
+  <path fill="#4c8680" d="M0 151Q129 223 280 164T420 139v68H0"/>
+  <path fill="url(#pool)" d="M0 193h420v107H0z"/>
+  <path fill="#ffe3a2" d="M90 194h107l-50 4 27 4-74 1 43-5zm18 20 69-5-19 6zm-23 13 69-4-28 7zm21 14 71-5-43 8z"/>
+  <ellipse cx="254" cy="249" rx="115" ry="14" fill="#1f5360"/>
+  <path fill="#274052" d="M155 237C149 200 306 162 334 218s-174 43-179 19"/>
+  <path fill="#587479" d="M155 237c-9-33 113-64 159-37-17 26-130 21-159 37"/>
+  <path fill="#354e58" d="M188 179c4-26 126-34 124 6-2 38-130 25-124-6"/>
+  <path fill="#88948c" d="M188 179c4-23 96-33 118-7-61-4-73 28-118 7"/>
+  <path fill="#465b60" d="M214 145c1-35 77-37 73 0-3 24-74 22-73 0"/>
+  <path fill="#b2ab95" d="M214 145c1-24 38-34 61-20-20 1-38 23-61 20"/>
+  <path d="M427-5Q374 25 324 128M-12 42Q68 83 92 179" fill="none" stroke="#204953" stroke-width="5"/>
+  <g fill="#204953"><use href="#leaf" transform="translate(383 28)rotate(-72)"/><use href="#leaf" transform="translate(359 67)rotate(-59)"/><use href="#leaf" transform="translate(337 105)rotate(-55)"/><use href="#leaf" transform="translate(372 47)rotate(129)"/><use href="#leaf" transform="translate(348 83)rotate(149)"/><use href="#leaf" transform="translate(61 115)rotate(-103)"/><use href="#leaf" transform="translate(35 79)rotate(22)"/><use href="#leaf" transform="translate(76 142)rotate(-128)"/></g>
+  <path fill="#173d4a" d="M0 300v-98q41 16 52 73-3-42 45-70-1 58-26 75 38-29 85 1l-61 19zm420 0v-83q-43 5-57 67-21-19-62 16"/>
+  <path stroke="#9bd5c0" d="M143 263h68m12 13h68M33 209h48m257 11h56" stroke-width="3"/>
+</svg>

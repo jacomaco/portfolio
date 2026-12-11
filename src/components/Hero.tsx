@@ -1,7 +1,45 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef } from 'react';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import WaveDivider from './WaveDivider';
+import { scrollToSection } from './SmoothScroll';
+import SceneBoundary from './hero-scene/SceneBoundary';
 
 const words: string[] = ['Fullstack Developer', 'MERN-specialist', 'Kreativ Problemlösare'];
+
+const Sunset = lazy(() => import('./hero-scene/Sunset'));
+
+function HeroBackground() {
+  const progress = useRef(0);
+  // Don't fetch Three.js for visits that start further down the page.
+  const [visible, setVisible] = useState<boolean | null>(null);
+  useEffect(() => {
+    const hero = document.getElementById('hero')!;
+    const observer = new IntersectionObserver(([entry]) => {
+      setVisible(previous => entry.isIntersecting || (previous === null ? null : false));
+    });
+    observer.observe(hero);
+    const trigger = ScrollTrigger.create({
+      trigger: hero,
+      start: 'top top',
+      end: 'bottom top',
+      onUpdate: self => { progress.current = self.progress; },
+    });
+    progress.current = trigger.progress;
+    return () => {
+      observer.disconnect();
+      trigger.kill();
+    };
+  }, []);
+
+  if (visible === null) return null;
+  return (
+    <SceneBoundary>
+      <Suspense fallback={null}>
+        <Sunset heroProgress={progress} visible={visible} />
+      </Suspense>
+    </SceneBoundary>
+  );
+}
 
 const Hero = () => {
   const [text, setText] = useState('');
@@ -61,11 +99,12 @@ const Hero = () => {
         <div className="hero-cta-group">
           <p className="cta-label">Låt oss skapa något fantastiskt</p>
           <div className="hero-buttons">
-            <a href="#projects" className="btn btn-primary">Se Projekt</a>
-            <a href="#contact" className="btn btn-secondary">Kontakta Mig</a>
+            <a href="#projects" className="btn btn-primary" onClick={scrollToSection}>Se Projekt</a>
+            <a href="#contact" className="btn btn-secondary" onClick={scrollToSection}>Kontakta Mig</a>
           </div>
         </div>
       </div>
+      <HeroBackground />
       <WaveDivider upperColor="transparent" lowerColor="var(--color-coral-start)" fillBottom={true} className="hero-wave" />
     </section>
   );

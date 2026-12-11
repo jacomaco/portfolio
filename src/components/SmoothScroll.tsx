@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode } from 'react';
+import { useLayoutEffect, type MouseEvent, type ReactNode } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ScrollSmoother } from 'gsap/ScrollSmoother';
@@ -13,16 +13,12 @@ const SNAP_THRESHOLD = 0.25;
 const getSections = () =>
   Array.from(document.querySelectorAll<HTMLElement>('main > section[id]'));
 
-const getSnapPoints = () => {
-  const max = ScrollTrigger.maxScroll(window);
-
-  return getSections()
-    .map((section) => gsap.utils.clamp(0, max, section.offsetTop - NAV_OFFSET))
-    .sort((a, b) => a - b);
-};
+// Both menu clicks and snapping use layout coordinates, not the animated transform.
+const sectionTop = (section: HTMLElement) => Math.max(0, section.offsetTop - NAV_OFFSET);
 
 const snapToNearestSection = (smoother: ScrollSmoother) => {
-  const points = getSnapPoints();
+  const max = ScrollTrigger.maxScroll(window);
+  const points = getSections().map(section => Math.min(max, sectionTop(section)));
   if (!points.length) return;
 
   const current = smoother.scrollTop();
@@ -70,20 +66,24 @@ const SmoothScroll = ({ children }: { children: ReactNode }) => {
   );
 };
 
-export const scrollToSection = (id: string) => {
-  const smoother = ScrollSmoother.get();
+export const scrollToSection = (event: MouseEvent<HTMLAnchorElement>) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
 
+  const target = document.getElementById(event.currentTarget.hash.slice(1));
+  if (!target) return;
+
+  // Native fragment jumps can scroll the fixed wrapper independently of ScrollSmoother.
+  event.preventDefault();
+  const smoother = ScrollSmoother.get();
+  const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (smoother) {
-    smoother.scrollTo(`#${id}`, true, `top ${NAV_OFFSET}px`);
+    smoother.scrollTo(sectionTop(target), animate);
     return;
   }
 
-  const target = document.getElementById(id);
-  if (!target) return;
-
   window.scrollTo({
     top: target.getBoundingClientRect().top + window.scrollY - NAV_OFFSET,
-    behavior: 'smooth',
+    behavior: animate ? 'smooth' : 'instant',
   });
 };
 

@@ -1,0 +1,66 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Canvas } from '@react-three/fiber'
+import BlockoutScene from './BlockoutScene'
+
+const motion = matchMedia('(prefers-reduced-motion: no-preference)')
+
+export default function Sunset({ heroProgress, visible = true }: {
+  heroProgress?: RefObject<number>
+  visible?: boolean
+}) {
+  const [playing, setPlaying] = useState(motion.matches)
+  const progress = useRef(0)
+  const [cameraEnabled, setCameraEnabled] = useState(motion.matches)
+  useEffect(() => {
+    if (heroProgress || !playing) return
+    const track = () => {
+      const range = document.documentElement.scrollHeight - innerHeight
+      progress.current = range > 0 ? Math.min(1, Math.max(0, scrollY / range)) : 0
+    }
+    track()
+    window.addEventListener('scroll', track)
+    window.addEventListener('resize', track)
+    return () => {
+      window.removeEventListener('scroll', track)
+      window.removeEventListener('resize', track)
+    }
+  }, [playing, heroProgress])
+  useEffect(() => {
+    const update = () => {
+      setCameraEnabled(motion.matches)
+      setPlaying(motion.matches)
+    }
+    motion.addEventListener('change', update)
+    return () => motion.removeEventListener('change', update)
+  }, [])
+
+  const canvas = (
+      <Canvas
+        role="img"
+        aria-label="Tropisk solnedgång över havet. En person vilar i en solstol under en palm på en sandö. En mås står på en livboj."
+        fallback={heroProgress ? null : <div>Förhandsvisningen kräver WebGL 2.</div>}
+        frameloop="demand"
+        flat
+        shadows="percentage"
+        dpr={[1, heroProgress ? 1.25 : 1.5]}
+        camera={{ near: 0.1, far: 500 }}
+      >
+        <BlockoutScene playing={playing && visible} progress={heroProgress ?? progress} />
+      </Canvas>
+  )
+
+  if (heroProgress) return <div className="hero-scene" aria-hidden="true">{canvas}</div>
+
+  return (
+    <>
+      {canvas}
+      {cameraEnabled && <p className="camera-hint" hidden={!playing}>Skrolla för kameravy</p>}
+      <button onClick={() => {
+        setCameraEnabled(true)
+        setPlaying(!playing)
+      }}>
+        {playing ? 'Pausa rörelse' : 'Starta rörelse'}
+      </button>
+    </>
+  )
+}

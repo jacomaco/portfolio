@@ -50,6 +50,9 @@ const Navigation = () => {
           onToggle: (self) => {
             if (self.isActive) setActiveSection(id);
           },
+          onLeaveBack: () => {
+            if (id === 'about') setActiveSection('');
+          },
         }),
       }];
     });
@@ -63,17 +66,24 @@ const Navigation = () => {
     };
   }, []);
 
-  const scrollTo = (e: React.MouseEvent<HTMLAnchorElement>, section: string) => {
-    e.preventDefault();
+  const scrollTo = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    scrollToSection(event);
+    if (!event.defaultPrevented) return;
     setIsOpen(false);
-    setActiveSection(section);
-    scrollToSection(section);
+    setActiveSection(event.currentTarget.hash.slice(1));
   };
 
   return (
-    <nav className="navbar">
+    <nav className="navbar" aria-label="Huvudmeny">
       <ScrollProgress />
       <div className="nav-container">
+        <a className="nav-home" href="#hero" onClick={scrollTo} aria-label="Jacob Knuts Johansson – till startsidan">
+          <svg width="40" height="36" viewBox="0 0 40 36" aria-hidden="true">
+            <path fill="var(--sun)" d="M5 19a15 15 0 0 1 30 0Z" />
+            <path d="M2 23q5-2 12 0t13 0t11 0M7 29q4-1.6 10 0t15 0" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+          </svg>
+          Jacob Knuts Johansson
+        </a>
         {/* Desktop-meny */}
         <ul className="nav-links">
           {navItems.map((item) => (
@@ -82,7 +92,7 @@ const Navigation = () => {
                 href={`#${item.id}`}
                 className={activeSection === item.id ? 'active' : ''}
                 aria-current={activeSection === item.id ? 'location' : undefined}
-                onClick={(e) => scrollTo(e, item.id)}
+                onClick={scrollTo}
               >
                 {item.label}
               </a>
@@ -91,7 +101,7 @@ const Navigation = () => {
         </ul>
 
         <div className="nav-controls">
-          <button onClick={toggleTheme} className="theme-toggle" aria-label="Toggle dark mode">
+          <button onClick={toggleTheme} className="theme-toggle" aria-label={theme === 'light' ? 'Byt till mörkt tema' : 'Byt till ljust tema'}>
             {theme === 'light' ? (
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
@@ -115,7 +125,9 @@ const Navigation = () => {
           <button
             className={`nav-toggle ${isOpen ? 'open' : ''}`}
             onClick={() => setIsOpen(!isOpen)}
-            aria-label="Toggle navigation"
+            aria-label={isOpen ? 'Stäng menyn' : 'Öppna menyn'}
+            aria-expanded={isOpen}
+            aria-controls="mobile-menu"
           >
             <svg viewBox="0 0 100 100" width="24" height="24" fill="currentColor">
               <rect className="line-1" y="10" width="100" height="10" rx="5"></rect>
@@ -127,7 +139,7 @@ const Navigation = () => {
       </div>
 
       {/* Mobil Dropdown-meny */}
-      <div className={`nav-mobile-menu ${isOpen ? 'open' : ''}`}>
+      <div id="mobile-menu" className={`nav-mobile-menu ${isOpen ? 'open' : ''}`} inert={!isOpen}>
         <ul>
           {navItems.map((item) => (
             <li key={item.id}>
@@ -135,7 +147,7 @@ const Navigation = () => {
                 href={`#${item.id}`}
                 className={activeSection === item.id ? 'active' : ''}
                 aria-current={activeSection === item.id ? 'location' : undefined}
-                onClick={(e) => scrollTo(e, item.id)}
+                onClick={scrollTo}
               >
                 {item.label}
               </a>

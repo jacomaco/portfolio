@@ -1,12 +1,18 @@
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import canal from '../assets/canal.svg';
+import spa from '../assets/spa.svg';
+import stars from '../assets/stars.svg';
+import flight from '../assets/flight.svg';
 import FadeInSection from './FadeInSection';
 
 interface Project {
   name: string;
+  illustration: string;
   role?: string;
   description: string;
   features: string[];
   technologies: string[];
-  link?: string;
+  link: string;
   secondaryLink?: { label: string; url: string };
   wip?: boolean;
 }
@@ -17,7 +23,8 @@ interface ProjectCardProps {
 
 const projects: Project[] = [
   {
-    name: 'Föreningen Sicklaslussen — Webbplatsombyggnad',
+    name: 'Föreningen Sicklaslussen',
+    illustration: canal,
     role: 'Webbutvecklare / Webbansvarig (ideellt uppdrag)',
     description: 'Komplett ombyggnad av föreningens föråldrade statiska webbplats till en modern, mobilanpassad och helt gratis sajt med Eleventy, GitHub Pages och ett webbläsarbaserat CMS. Ansvarade för hela kedjan: innehållsmigrering, design/layout, bildoptimering, sök, tillgänglighet, CI/CD, domän/DNS och dokumentation för överlämning till föreningen.',
     features: [
@@ -35,7 +42,8 @@ const projects: Project[] = [
     secondaryLink: { label: 'Gamla sidan', url: 'https://www.sicklasluss.se/' },
   },
   {
-    name: 'Kornets Hälso Spa — Webbplats',
+    name: 'Kornets Hälso Spa',
+    illustration: spa,
     role: 'Frontendutvecklare / webbutvecklare · Maj–augusti 2026 · Soloansvarig',
     description: 'Utvecklade och driftsatte en responsiv one-page-webbplats åt Kornets Hälso Spa på Södermalm i Stockholm. Ansvarade för hela den tekniska leveransen – från komponentarkitektur och styling till CI/CD, custom domain och produktion.',
     features: [
@@ -51,6 +59,7 @@ const projects: Project[] = [
   },
   {
     name: 'Star Match',
+    illustration: stars,
     description: 'En komplett fullstack-rekryteringsplattform byggd med MERN-stacken. Plattformen erbjuder publicering av jobbannonser, hantering av kandidatansökningar och ett skräddarsytt CMS för administratörer.',
     features: [
       'Responsivt gränssnitt i React och Tailwind CSS',
@@ -64,6 +73,7 @@ const projects: Project[] = [
   },
   {
     name: 'Jobbql — Auto-Apply Pipeline',
+    illustration: flight,
     description: 'Ett automationsverktyg som hämtar jobbannonser från Arbetsförmedlingens API, analyserar dem mot en kandidatprofil med AI, och genererar skräddarsydda CV:n. Systemet hanterar hela flödet från datainsamling till ansökningskö med dubblettskydd.',
     features: [
       'Realtidshämtning av jobbannonser via JobTech Dev Stream API',
@@ -79,31 +89,13 @@ const projects: Project[] = [
 ];
 
 const ProjectCard = ({ project }: ProjectCardProps) => (
-  <div className="project-card card-solid hover-lift">
-    {project.wip && (
-      <div className="wip-banner">
-        <span className="wip-banner__icon">🚧</span>
-        <span className="wip-banner__text">Under Utveckling</span>
-      </div>
-    )}
-    <h3 className="project-title">{project.name}</h3>
-    {(project.role) && (
-      <p className="project-meta">
-        <span>{project.role}</span>
-      </p>
-    )}
-    <p className="project-description">{project.description}</p>
-    <ul className="project-features">
-      {project.features.map((feature, index) => (
-        <li key={index}>{feature}</li>
-      ))}
-    </ul>
-    <div className="project-tech">
-      {project.technologies.map(tech => (
-        <span key={tech} className={`tech-tag ${project.wip ? 'badge-wip' : 'badge-primary'}`}>{tech}</span>
-      ))}
-    </div>
-    {project.link && (
+  <article className="project-card">
+    <img className="project-art" src={project.illustration} width="420" height="300" alt="" loading="lazy" />
+    <div className="project-content">
+      {project.wip && <p className="project-meta">Under utveckling</p>}
+      <h3 className="project-title">{project.name}</h3>
+      {project.role && <p className="project-meta">{project.role}</p>}
+      <p className="project-description">{project.description}</p>
       <div className="project-links">
         <a href={project.link} target="_blank" rel="noopener noreferrer" className="project-link">
           {project.link.includes('github.com') ? (
@@ -115,7 +107,7 @@ const ProjectCard = ({ project }: ProjectCardProps) => (
             </>
           ) : (
             <>
-              <span>Besök Projekt</span>
+              <span>Besök webbplatsen</span>
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M7 7h10v10"></path>
                 <path d="M7 17 17 7"></path>
@@ -133,8 +125,17 @@ const ProjectCard = ({ project }: ProjectCardProps) => (
           </a>
         )}
       </div>
-    )}
-  </div>
+      <details onToggle={() => ScrollTrigger.refresh(true)}>
+        <summary>Teknik och funktioner</summary>
+        <ul className="project-tech">
+          {project.technologies.map(tech => <li key={tech}>{tech}</li>)}
+        </ul>
+        <ul className="project-features">
+          {project.features.map(feature => <li key={feature}>{feature}</li>)}
+        </ul>
+      </details>
+    </div>
+  </article>
 );
 
 const Projects = () => {
@@ -142,7 +143,7 @@ const Projects = () => {
     <section id="projects" className="section bg-hero">
       <FadeInSection>
         <div className="container">
-          <h2 className="section-title title-light">Projekt</h2>
+          <h2 className="section-title">Projekt</h2>
           <div className="projects-grid">
             {projects.map((project, index) => (
               <ProjectCard key={index} project={project} />

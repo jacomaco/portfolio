@@ -16,7 +16,7 @@ const FadeInSection = ({ children }: FadeInSectionProps) => {
           observer.unobserve(entry.target);
         }
       });
-    }, { threshold: 0.15 });
+    });
 
     const currentRef = domRef.current;
     if (currentRef) observer.observe(currentRef);

@@ -9,7 +9,7 @@ interface ExperienceItem {
 
 const experience: ExperienceItem[] = [
   {
-    title: 'Fullstack-Utvecklare',
+    title: 'Fullstackutvecklare',
     company: 'Star Match - IT-Konsulter, Stockholm',
     period: '2025 – 2026',
     bullets: [
@@ -21,7 +21,7 @@ const experience: ExperienceItem[] = [
     ]
   },
   {
-    title: 'Lärare / Läxhjälp',
+    title: 'Lärare / läxhjälp',
     company: 'StudyBuddy, Stockholm',
     period: '2023 – 2025',
     bullets: [
@@ -65,14 +65,14 @@ const Experience = () => {
     <section id="experience" className="section bg-light">
       <FadeInSection>
         <div className="container">
-          <h2 className="section-title title-dark">Arbetslivserfarenhet</h2>
+          <h2 className="section-title">Erfarenhet</h2>
           <div className="experience-grid">
             {experience.map((job, index) => (
-              <div key={index} className="experience-card card-solid hover-lift">
+              <div key={index} className="experience-card">
                 <div className="experience-header">
+                  <span className="experience-period">{job.period}</span>
                   <h3 className="experience-title">{job.title}</h3>
                   <span className="experience-company">{job.company}</span>
-                  <span className="experience-period badge-primary">{job.period}</span>
                 </div>
                 <ul className="experience-bullets">
                   {job.bullets.map((bullet, i) => (
