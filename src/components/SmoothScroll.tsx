@@ -34,27 +34,34 @@ const snapToNearestSection = (smoother: ScrollSmoother) => {
 
 const SmoothScroll = ({ children }: { children: ReactNode }) => {
   useLayoutEffect(() => {
-    const prefersReducedMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)'
-    ).matches;
-
-    const smoother = ScrollSmoother.create({
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // Recreate the wrapper too: smooth(0) alone leaves its fixed transform in place.
+    const createSmoother = () => ScrollSmoother.create({
       wrapper: '#smooth-wrapper',
       content: '#smooth-content',
-      smooth: prefersReducedMotion ? 0 : 1.2,
+      smooth: reduced.matches ? 0 : 1.2,
       effects: false,
-      smoothTouch: 0.1,
+      smoothTouch: reduced.matches ? 0 : 0.1,
+      // Section links own both focus and scroll; don't recenter their headings.
+      onFocusIn: (_, event) => !(event.target instanceof HTMLHeadingElement),
       // Avrunda innehållets translation till hela pixlar. Annars ritas
       // #smooth-content om på bråkdelspixlar varje frame, vilket får
       // vågkanter och sektionsgränser att skälva (subpixel-resampling).
       // Finns i ScrollSmoother men saknas i typdefinitionerna.
       wholePixels: true,
-      onStop: prefersReducedMotion
-        ? undefined
-        : () => snapToNearestSection(smoother),
+      onStop: reduced.matches ? undefined : snapToNearestSection,
     } as ScrollSmoother.Vars);
 
+    let smoother = createSmoother();
+    const syncMotion = () => {
+      const position = smoother.scrollTop();
+      smoother.kill();
+      smoother = createSmoother();
+      smoother.scrollTo(position, false);
+    };
+    reduced.addEventListener('change', syncMotion);
     return () => {
+      reduced.removeEventListener('change', syncMotion);
       smoother.kill();
     };
   }, []);
@@ -74,6 +81,7 @@ export const scrollToSection = (event: MouseEvent<HTMLAnchorElement>) => {
 
   // Native fragment jumps can scroll the fixed wrapper independently of ScrollSmoother.
   event.preventDefault();
+  target.querySelector<HTMLElement>('h1, h2')?.focus({ preventScroll: true });
   const smoother = ScrollSmoother.get();
   const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (smoother) {

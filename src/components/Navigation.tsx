@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import ScrollProgress from './ScrollProgress';
@@ -22,6 +22,7 @@ const navItems: NavItem[] = [
 
 const Navigation = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
   const [activeSection, setActiveSection] = useState('');
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('theme') || 'light';
@@ -74,7 +75,20 @@ const Navigation = () => {
   };
 
   return (
-    <nav className="navbar" aria-label="Huvudmeny">
+    <nav
+      className="navbar"
+      aria-label="Huvudmeny"
+      onKeyDown={event => {
+        if (isOpen && event.key === 'Escape') {
+          setIsOpen(false);
+          menuToggle.current?.focus();
+        }
+      }}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
+      }}
+    >
+      <a className="skip-link" href="#hero" onClick={scrollTo}>Hoppa till innehållet</a>
       <ScrollProgress />
       <div className="nav-container">
         <a className="nav-home" href="#hero" onClick={scrollTo} aria-label="Jacob Knuts Johansson – till startsidan">
@@ -123,6 +137,7 @@ const Navigation = () => {
 
           {/* Hamburgermeny för mobil */}
           <button
+            ref={menuToggle}
             className={`nav-toggle ${isOpen ? 'open' : ''}`}
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? 'Stäng menyn' : 'Öppna menyn'}

@@ -41,49 +41,54 @@ function HeroBackground() {
   );
 }
 
-const Hero = () => {
-  const [text, setText] = useState('');
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [loopNum, setLoopNum] = useState(0);
-  const [typingSpeed, setTypingSpeed] = useState(150);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function HeroRole() {
+  const [reduced, setReduced] = useState(reducedMotion.matches);
+  const [index, setIndex] = useState(0);
+  const [length, setLength] = useState(0);
+  const [deleting, setDeleting] = useState(false);
+  const word = words[index];
 
   useEffect(() => {
-    const handleType = () => {
-      const i = loopNum % words.length;
-      const fullText = words[i];
+    const update = () => setReduced(reducedMotion.matches);
+    reducedMotion.addEventListener('change', update);
+    return () => reducedMotion.removeEventListener('change', update);
+  }, []);
 
-      setText(isDeleting
-        ? fullText.substring(0, text.length - 1)
-        : fullText.substring(0, text.length + 1)
-      );
-
-      setTypingSpeed(isDeleting ? 50 : 150);
-
-      if (!isDeleting && text === fullText) {
-        setTimeout(() => setIsDeleting(true), 1500);
-      } else if (isDeleting && text === '') {
-        setIsDeleting(false);
-        setLoopNum(loopNum + 1);
-        setTypingSpeed(500);
+  useEffect(() => {
+    if (reduced) return;
+    const complete = !deleting && length === word.length;
+    const delay = complete ? 1500 : deleting ? 50 : length === 0 ? 500 : 150;
+    const timer = window.setTimeout(() => {
+      if (complete) {
+        setDeleting(true);
+      } else if (deleting && length === 1) {
+        setDeleting(false);
+        setIndex((index + 1) % words.length);
+        setLength(0);
+      } else {
+        setLength(length + (deleting ? -1 : 1));
       }
-    };
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [reduced, word, length, deleting, index]);
 
-    const ticker = setTimeout(() => {
-      handleType();
-    }, typingSpeed);
+  return (
+    <p className="hero-typing-container">
+      Jag är en <span className="sr-only">{words[0]}</span>
+      <span className="hero-typed-text" aria-hidden="true">{reduced ? words[0] : word.slice(0, length)}</span>
+      {!reduced && <span className="hero-cursor" aria-hidden="true">|</span>}
+    </p>
+  );
+}
 
-    return () => clearTimeout(ticker);
-  }, [text, isDeleting, typingSpeed, loopNum]);
-
+const Hero = () => {
   return (
     <section id="hero" className="section">
       <div className="container">
-        <h1 className="hero-title">Jacob Knuts Johansson</h1>
-
-        <h2 className="hero-typing-container">
-          Jag är en <span className="hero-typed-text">{text}</span>
-          <span className="hero-cursor">|</span>
-        </h2>
+        <h1 className="hero-title" tabIndex={-1}>Jacob Knuts Johansson</h1>
+        <HeroRole />
 
         <p className="hero-location">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

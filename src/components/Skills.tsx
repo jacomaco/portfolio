@@ -14,7 +14,7 @@ const Skills = () => {
     <section id="skills" className="section bg-light">
       <FadeInSection>
         <div className="container">
-          <h2 className="section-title">Kunskaper och tekniker</h2>
+          <h2 className="section-title" tabIndex={-1}>Kunskaper och tekniker</h2>
           <div className="skills-grid">
             {Object.entries(skills).map(([category, items]) => (
               <div className="skill-category" key={category}>

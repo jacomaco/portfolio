@@ -143,7 +143,7 @@ const Projects = () => {
     <section id="projects" className="section bg-hero">
       <FadeInSection>
         <div className="container">
-          <h2 className="section-title">Projekt</h2>
+          <h2 className="section-title" tabIndex={-1}>Projekt</h2>
           <div className="projects-grid">
             {projects.map((project, index) => (
               <ProjectCard key={index} project={project} />

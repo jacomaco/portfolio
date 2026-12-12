@@ -27,7 +27,7 @@ const Education = () => {
     <section id="education" className="section bg-hero">
       <FadeInSection>
         <div className="container">
-          <h2 className="section-title">Utbildning</h2>
+          <h2 className="section-title" tabIndex={-1}>Utbildning</h2>
           <div className="education-grid">
             {education.map((edu, index) => (
               <div key={index} className="education-card">

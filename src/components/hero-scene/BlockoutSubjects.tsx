@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { CatmullRomCurve3, DoubleSide, Quaternion, Vector3 } from 'three'
+import { CatmullRomCurve3, Color, DoubleSide, Quaternion, Vector3 } from 'three'
 import { palette } from './composition'
 
 type Point = [number, number, number]
@@ -69,6 +69,28 @@ for (let i = 0; i < sand.length; i += 3) {
   sandTint[i] = wet ? 0.48 : 1
   sandTint[i + 1] = wet ? 0.40 : 1
   sandTint[i + 2] = wet ? 0.46 : 1
+}
+
+const tufts = [
+  [-1.42, 0.34, 1.12, -0.30], [-1.07, 0.57, 0.78, 0.32],
+  [-0.35, 0.43, 0.88, -0.18], [-1.68, -0.68, 0.68, 0.55],
+]
+const blades = new Float32Array(7 * 9)
+const bladeTint = new Float32Array(blades.length)
+const rootColor = new Color('#406239')
+const tipColor = new Color('#A5B95B')
+for (let i = 0; i < 7; i++) {
+  const s = (i - 3) / 3
+  const x = 0.09 * s
+  const z = 0.055 * Math.sin(i * 2.4)
+  const offset = i * 9
+  blades.set([
+    x - 0.033, 0, z, x + 0.033, 0, z,
+    0.29 * s, 0.19 + 0.15 * (1 - Math.abs(s)) + 0.035 * Math.sin(i * 4), -z,
+  ], offset)
+  rootColor.toArray(bladeTint, offset)
+  rootColor.toArray(bladeTint, offset + 3)
+  tipColor.toArray(bladeTint, offset + 6)
 }
 
 // Paired leaflets sweep out from the curved spine of each frond.
@@ -241,6 +263,17 @@ export function IslandGroup() {
         </bufferGeometry>
         <meshStandardMaterial color={palette.sand} vertexColors roughness={1} flatShading />
       </mesh>
+      <group name="grass">
+        {tufts.map(([x, z, scale, yaw]) => (
+          <mesh key={x} position={[x, seatHeight - 0.018, z]} scale={scale} rotation-y={yaw}>
+            <bufferGeometry>
+              <bufferAttribute attach="attributes-position" args={[blades, 3]} />
+              <bufferAttribute attach="attributes-color" args={[bladeTint, 3]} />
+            </bufferGeometry>
+            <meshLambertMaterial vertexColors side={DoubleSide} flatShading />
+          </mesh>
+        ))}
+      </group>
       <Palm />
       <DeckChair />
     </>
@@ -280,10 +313,12 @@ export function BuoyGroup() {
         <Oval at={[0, 0.39, 0]} size={[0.48, 0.26, 0.25]} color={palette.cream} />
         <Oval at={[0.1, 0.42, 0.13]} size={[0.39, 0.17, 0.15]} color={palette.wing} />
         <Rod from={[0.27, 0.4, 0]} to={[0.67, 0.55, 0]} radius={0.15} tip={0.025} color={palette.wing} />
-        <Oval at={[-0.36, 0.64, 0]} size={[0.21, 0.23, 0.21]} color={palette.cream} />
-        <Oval at={[-0.425, 0.69, 0.19]} size={[0.032, 0.032, 0.027]} color="#221F2C" />
         <Rod from={[0.12, 0.42, 0.24]} to={[0.57, 0.48, 0.13]} radius={0.096} tip={0.018} color="#485466" />
-        <Rod from={[-0.49, 0.63, 0]} to={[-0.83, 0.59, 0]} radius={0.1} tip={0.015} color={palette.beak} />
+        <group name="gullHead" position={[-0.36, 0.64, 0]} rotation={[0, 0, 0, 'YXZ']}>
+          <Oval at={[0, 0, 0]} size={[0.21, 0.23, 0.21]} color={palette.cream} />
+          <Oval at={[-0.065, 0.05, 0.19]} size={[0.032, 0.032, 0.027]} color="#221F2C" />
+          <Rod from={[-0.13, -0.01, 0]} to={[-0.47, -0.05, 0]} radius={0.1} tip={0.015} color={palette.beak} />
+        </group>
       </group>
     </>
   )

@@ -6,7 +6,7 @@ const Contact = () => {
       <FadeInSection>
         <div className="container">
           <div className="contact-intro">
-            <h2 className="section-title">Kontakt</h2>
+            <h2 className="section-title" tabIndex={-1}>Kontakt</h2>
             <p>Jag är alltid öppen för nya möjligheter och samarbeten.</p>
           </div>
           <div className="contact-links">

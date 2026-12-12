@@ -152,6 +152,24 @@ body {
   color: var(--accent);
 }
 
+.sr-only, .skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link:focus {
+  position: absolute;
+  z-index: 1;
+  inset: .5rem 1rem;
+  display: grid;
+  place-items: center;
+  background: var(--color-bg-light);
+}
+
 .navbar a.active {
   text-decoration: underline;
   text-underline-offset: .45em;

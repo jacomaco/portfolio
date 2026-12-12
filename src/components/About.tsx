@@ -7,10 +7,10 @@ const About = () => {
         <div className="container">
           <div className="about-content">
             <div className="about-photo">
-              <img src={`${import.meta.env.BASE_URL}placeholderImage.png`} alt="Illustrerat porträtt av Jacob Knuts Johansson" className="about-image" />
+              <img src={`${import.meta.env.BASE_URL}portrait.webp`} width="810" height="900" loading="lazy" alt="Illustrerat porträtt av Jacob Knuts Johansson" className="about-image" />
             </div>
             <div className="about-text">
-              <h2 className="section-title">Om mig</h2>
+              <h2 className="section-title" tabIndex={-1}>Om mig</h2>
               <p>
                 Jag är en driven civilingenjörsstudent inom datateknik på KTH med en passion för modern webbutveckling och systemarkitektur.
                 Genom min senaste erfarenhet som fullstack-utvecklare på Starmatch har jag praktisk vana av att bygga avancerade applikationer med MERN-stacken,

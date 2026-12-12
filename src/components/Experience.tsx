@@ -65,7 +65,7 @@ const Experience = () => {
     <section id="experience" className="section bg-light">
       <FadeInSection>
         <div className="container">
-          <h2 className="section-title">Erfarenhet</h2>
+          <h2 className="section-title" tabIndex={-1}>Erfarenhet</h2>
           <div className="experience-grid">
             {experience.map((job, index) => (
               <div key={index} className="experience-card">

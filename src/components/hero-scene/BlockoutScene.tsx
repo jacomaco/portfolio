@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { seaFragment, seaVertex, shoreFragment, shoreVertex } from './sea'
-import { Color, Group, Mesh, PerspectiveCamera, Vector3, type Object3D, type ShaderMaterial } from 'three'
+import { Color, Group, MathUtils, Mesh, PerspectiveCamera, Vector3, type Object3D, type ShaderMaterial } from 'three'
 import { getComposition, palette } from './composition'
 import { BuoyGroup, IslandGroup, shoreBand, shoreDepth } from './BlockoutSubjects'
 
@@ -34,9 +34,16 @@ function skyGradient(width: number, height: number, x: number, y: number, radius
   return colors
 }
 
+function dampPointer(current: number, target: number, dt: number) {
+  if (current === target) return target
+  const next = MathUtils.damp(current, target, 8, dt)
+  return Math.abs(next - target) < 0.0001 ? target : next
+}
+
 export default function BlockoutScene({ playing, progress }: { playing: boolean; progress: RefObject<number> }) {
   const size = useThree(state => state.size)
   const camera = useThree(state => state.camera)
+  const canvas = useThree(state => state.gl.domElement)
   const shadowMap = useThree(state => state.gl.shadowMap)
   const invalidate = useThree(state => state.invalidate)
   const aspect = size.height > 0 ? size.width / size.height : 0
@@ -59,47 +66,108 @@ export default function BlockoutScene({ playing, progress }: { playing: boolean;
   const surf = useRef<ShaderMaterial>(null)
   const moving = useRef<(Object3D | undefined)[]>([])
 
+  const pointer = useRef({
+    area: null as HTMLElement | null,
+    event: null as PointerEvent | null,
+    x: 0, y: 0, targetX: 0, targetY: 0,
+  })
+  useLayoutEffect(() => {
+    if (!playing) return
+    const mouse = pointer.current
+    const area = canvas.closest<HTMLElement>('#hero') ?? canvas
+    mouse.area = area
+    const reset = () => {
+      mouse.event = null
+      mouse.targetX = mouse.targetY = 0
+    }
+    const move = (event: PointerEvent) => {
+      if (event.isPrimary && event.pointerType === 'mouse') mouse.event = event
+      else reset()
+    }
+    const controller = new AbortController()
+    const options = { passive: true, signal: controller.signal }
+    area.addEventListener('pointermove', move, options)
+    area.addEventListener('pointerleave', reset, options)
+    area.addEventListener('pointercancel', reset, options)
+    window.addEventListener('blur', reset, options)
+    window.addEventListener('resize', reset, options)
+    return () => {
+      controller.abort()
+      reset()
+      mouse.area = null
+      mouse.x = mouse.y = 0
+    }
+  }, [canvas, playing])
+
   const shadowAge = useRef(0)
   useFrame(({ gl }, delta) => {
     if (!view || !backdrop.current || !sea.current) return
+    const dt = Math.min(delta, 0.08)
+    let x = 0, y = 0
     if (playing) {
       const gap = progress.current - travel.current
       travel.current += Math.abs(gap) < 0.0001 ? gap : gap * (1 - Math.exp(-7 * delta))
+      const mouse = pointer.current
+      if (mouse.event && mouse.area) {
+        const { clientX, clientY } = mouse.event
+        mouse.event = null
+        const { left, top, right, bottom, width, height } = mouse.area.getBoundingClientRect()
+        if (width && height && clientX >= left && clientX <= right && clientY >= top && clientY <= bottom) {
+          mouse.targetX = 2 * (clientX - left) / width - 1
+          mouse.targetY = 2 * (clientY - top) / height - 1
+        } else {
+          mouse.targetX = mouse.targetY = 0
+        }
+      }
+      x = mouse.x = dampPointer(mouse.x, mouse.targetX, dt)
+      y = mouse.y = dampPointer(mouse.y, mouse.targetY, dt)
     }
     const p = travel.current * travel.current * (3 - 2 * travel.current)
     const wide = Math.min(1, Math.max(0, aspect - 0.6))
     // Keep the island's framing by trading most of the turn for camera travel.
-    const yaw = Math.min(0.115, aspect * 0.065) * p
-    const tilt = 0.065 * p
+    const scrollYaw = Math.min(0.115, aspect * 0.065) * p
+    const yaw = scrollYaw - x * Math.min(0.032, 0.018 * aspect)
+    const tilt = 0.065 * p + y * 0.014
     const turnShare = 0.1
     const depth = 14 - (0.85 + 1.55 * wide) * p
     const translation = depth * (1 - turnShare)
     camera.rotation.set(view.camera.pitch - tilt * turnShare, yaw * turnShare, 0, 'YXZ')
     camera.position.set(
-      view.island.position[0] * 0.23 * wide * p + 12 * yaw * (1 - wide) - translation * yaw,
+      view.island.position[0] * 0.23 * wide * p + 12 * scrollYaw * (1 - wide) - translation * yaw,
       view.camera.height - (0.32 + 0.21 * wide) * p - translation * tilt,
       depth,
     )
     // A distant sky follows translation only, never the camera's rotation.
     backdrop.current.position.copy(camera.position)
     if (!playing) return
-    // Only the slow sway of the leaves and buoy changes the light's view.
+    // The light's view changes slowly as the plants and buoy move.
     shadowAge.current += delta
     if (shadowAge.current >= 1 / 20) {
       gl.shadowMap.needsUpdate = true
       shadowAge.current = 0
     }
-    const t = sea.current.uniforms.time.value += Math.min(delta, 0.08)
-    const [float, crown, gull] = moving.current
+    const t = sea.current.uniforms.time.value += dt
+    const [float, crown, gull, grass, gullHead] = moving.current
+    const sway = 0.025 * Math.sin(t * 2.4)
     if (float && crown && gull) {
       float.position.y = view.buoy.scale * 0.06 * Math.sin(t * 1.48)
       float.rotation.set(0.035 * Math.sin(t * 1.12), 0.04 * Math.sin(t * 0.6), 0.055 * Math.cos(t * 1.48))
-      const sway = 0.025 * Math.sin(t * 2.4)
       for (let i = 0; i < crown.children.length; i++) {
         crown.children[i].rotation.x = 0.055 * Math.sin(t * 1.36 + i * 0.7) + sway
       }
       gull.rotation.y = 0.26 * Math.sin(t * 0.85)
       gull.rotation.z = 0.12 * Math.max(0, Math.sin(t * 1.1)) ** 8
+    }
+    if (gullHead) {
+      const phase = t % 15
+      const turn = MathUtils.smoothstep(phase, 6, 6.85) * (1 - MathUtils.smoothstep(phase, 8.15, 9))
+      gullHead.rotation.y = 2.45 * turn
+      gullHead.rotation.z = turn * (0.23 + 0.07 * Math.cos((phase - 6.85) * 4 * Math.PI / 1.3))
+    }
+    if (grass) {
+      for (let i = 0; i < grass.children.length; i++) {
+        grass.children[i].rotation.z = 2 * sway + 0.065 * Math.sin(t * 1.36 + i * 0.7)
+      }
     }
     invalidate()
   })
@@ -121,7 +189,7 @@ export default function BlockoutScene({ playing, progress }: { playing: boolean;
     sea.current.uniforms.sunX.value = x / -(z * Math.cos(pitch) + y * Math.sin(pitch))
     const { position, scale } = view.buoy
     sea.current.uniforms.buoy.value.set(position[0], position[2], 1 / scale)
-    moving.current = ['float', 'crown', 'gull'].map(name => subjects.current?.getObjectByName(name))
+    moving.current = ['float', 'crown', 'gull', 'grass', 'gullHead'].map(name => subjects.current?.getObjectByName(name))
     subjects.current.traverse(object => {
       if (object instanceof Mesh) {
         object.castShadow = true
