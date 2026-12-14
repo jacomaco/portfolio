@@ -1,9 +1,25 @@
-import { Fragment } from 'react'
-import { CatmullRomCurve3, Color, DoubleSide, Quaternion, Vector3 } from 'three'
+import { createContext, Fragment, useContext, useLayoutEffect, useRef } from 'react'
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, DoubleSide, Quaternion, TubeGeometry, Vector3, type Group, type Mesh, type MeshBasicMaterial } from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { palette } from './composition'
+import { bakeIsland } from './lighting'
 
 type Point = [number, number, number]
 const up = new Vector3(0, 1, 0)
+const Baked = createContext(false)
+
+function Surface({ color }: { color: string }) {
+  return useContext(Baked) ? <meshBasicMaterial color={color} vertexColors /> : <meshLambertMaterial color={color} />
+}
+
+// Weld the triangle seams before averaging normals across each handmade surface.
+function smooth(positions: number[]) {
+  const mesh = new BufferGeometry()
+  mesh.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3))
+  const indexed = mergeVertices(mesh)
+  indexed.computeVertexNormals()
+  return indexed
+}
 
 function Rod({ from, to, radius, tip = radius, color }: {
   from: Point; to: Point; radius: number; tip?: number; color: string
@@ -14,8 +30,8 @@ function Rod({ from, to, radius, tip = radius, color }: {
   const rotation = new Quaternion().setFromUnitVectors(up, axis.normalize())
   return (
     <mesh position={center} quaternion={rotation}>
-      <cylinderGeometry args={[tip, radius, length, 9]} />
-      <meshLambertMaterial color={color} flatShading />
+      <cylinderGeometry args={[tip, radius, length, 16]} />
+      <Surface color={color} />
     </mesh>
   )
 }
@@ -23,8 +39,8 @@ function Rod({ from, to, radius, tip = radius, color }: {
 function Oval({ at, size, color, tilt = 0 }: { at: Point; size: Point; color: string; tilt?: number }) {
   return (
     <mesh position={at} scale={size} rotation-x={tilt}>
-      <sphereGeometry args={[1, 12, 9]} />
-      <meshLambertMaterial color={color} flatShading />
+      <sphereGeometry args={[1, 24, 16]} />
+      <Surface color={color} />
     </mesh>
   )
 }
@@ -38,10 +54,11 @@ const contour = [
   [-1.45, 2.64], [-2.21, 1.45],
 ]
 const coastline = new CatmullRomCurve3(contour.map(([x, z]) => new Vector3(x, 0, z)), true)
-const shore = coastline.getPoints(contour.length * 3).slice(0, -1).map(({ x, z }) => [x, z])
-const shelf = shore.map(([x, z]) => [x * 0.79, seatHeight, z * 0.74])
-const bank = shore.map(([x, z]) => [x * 0.89, 0.16, z * 0.89])
-const beach = shore.map(([x, z]) => [x * 1.08, -0.12, z * 1.08])
+const shore = coastline.getPoints(contour.length * 5).slice(0, -1).map(({ x, z }) => [x, z])
+const rings = [
+  [0.72, seatHeight, 0.68], [0.79, 0.55, 0.75], [0.85, 0.37, 0.82],
+  [0.91, 0.14, 0.91], [1, 0, 1], [1.08, -0.12, 1.08],
+].map(([width, y, depth]) => shore.map(([x, z]) => [x * width, y, z * depth]))
 
 // A narrow strip follows the same contour as the sand, even as the camera moves.
 const shallows = shore.map(([x, z]) => [x * 1.36, 0, z * 1.36])
@@ -51,25 +68,21 @@ export const shoreBand = new Float32Array(shore.flatMap((_, i) => {
   return [...inner[i], ...inner[next], ...shallows[i], ...shallows[i], ...inner[next], ...shallows[next]]
 }))
 export const shoreDepth = new Float32Array(shore.flatMap(() => [0, 0, 1, 1, 0, 1]))
-const sand = new Float32Array(shore.flatMap((_, i) => {
+const sand = smooth(shore.flatMap((_, i) => {
   const next = (i + 1) % shore.length
-  return [
-    0, seatHeight, 0, ...shelf[next], ...shelf[i],
-    ...shelf[i], ...shelf[next], ...bank[i],
-    ...bank[i], ...shelf[next], ...bank[next],
-    ...bank[i], ...bank[next], ...beach[i],
-    ...beach[i], ...bank[next], ...beach[next],
-  ]
+  const triangles = [0, seatHeight, 0, ...rings[0][next], ...rings[0][i]]
+  for (let j = 1; j < rings.length; j++) {
+    const a = rings[j - 1], b = rings[j]
+    triangles.push(...a[i], ...a[next], ...b[i], ...b[i], ...a[next], ...b[next])
+  }
+  return triangles
 }))
-
-// Darken the foot of the slope where the sand is still wet.
-const sandTint = new Float32Array(sand.length)
-for (let i = 0; i < sand.length; i += 3) {
-  const wet = sand[i + 1] < 0
-  sandTint[i] = wet ? 0.48 : 1
-  sandTint[i + 1] = wet ? 0.40 : 1
-  sandTint[i + 2] = wet ? 0.46 : 1
+const sandPosition = sand.getAttribute('position')
+const uv = new BufferAttribute(new Float32Array(sandPosition.count * 2), 2)
+for (let i = 0; i < sandPosition.count; i++) {
+  uv.setXY(i, 0.5 + sandPosition.getX(i) / 10, 0.5 + sandPosition.getZ(i) / 10)
 }
+sand.setAttribute('uv', uv)
 
 const tufts = [
   [-1.42, 0.34, 1.12, -0.30], [-1.07, 0.57, 0.78, 0.32],
@@ -110,29 +123,36 @@ for (let i = 0; i < 12; i++) {
     const edge = spine(t + 0.17)
     edge[1] -= width * 0.65
     edge[2] = side * width * 0.82
-    leafTriangles.push(...root, ...tip, ...next, ...tip, ...edge, ...next)
+    if (side > 0) leafTriangles.push(...root, ...tip, ...next, ...tip, ...edge, ...next)
+    else leafTriangles.push(...root, ...next, ...tip, ...tip, ...next, ...edge)
   }
 }
-const frond = new Float32Array(leafTriangles)
+const frond = smooth(leafTriangles)
 const leaves = [
   [0.12, -0.23, 1.76], [0.74, 0.19, 1.77], [1.51, 0.59, 1.47], [2.55, 0.36, 1.65],
   [3.12, 0.05, 1.96], [3.91, -0.32, 1.56], [4.98, -0.39, 1.36], [5.61, -0.09, 1.69],
 ]
 const trunk: Point[] = [[-0.51, 0.5, 0], [-0.7, 1.42, 0], [-0.71, 2.2, 0], [-0.47, 2.98, 0], [0.02, 3.7, 0]]
+const stem = new TubeGeometry(new CatmullRomCurve3(trunk.map(p => new Vector3(...p))), 24, 0.24, 16)
+const stemPosition = stem.attributes.position
+const vertex = new Vector3()
+const radial = new Vector3()
+for (let i = 0; i < stemPosition.count; i++) {
+  radial.fromBufferAttribute(stem.attributes.normal, i)
+  vertex.fromBufferAttribute(stemPosition, i).addScaledVector(radial, -0.11 * stem.attributes.uv.getX(i))
+  stemPosition.setXYZ(i, vertex.x, vertex.y, vertex.z)
+}
 
 function Palm() {
   return (
     <group>
-      {trunk.slice(1).map((end, i) => (
-        <Rod key={i} from={trunk[i]} to={[end[0], end[1] + 0.05, end[2]]} radius={0.24 - i * 0.025} tip={0.2 - i * 0.025} color={palette.trunk} />
-      ))}
+      <mesh geometry={stem}>
+        <meshBasicMaterial color={palette.trunk} vertexColors />
+      </mesh>
       <group name="crown" position={trunk[trunk.length - 1]}>
         {leaves.map(([yaw, tilt, length]) => (
-          <mesh key={yaw} rotation={[0, yaw, tilt, 'YXZ']} scale={length}>
-            <bufferGeometry>
-              <bufferAttribute attach="attributes-position" args={[frond, 3]} />
-            </bufferGeometry>
-            <meshLambertMaterial color={palette.palm} side={DoubleSide} flatShading />
+          <mesh key={yaw} geometry={frond} rotation={[0, yaw, tilt, 'YXZ']} scale={length}>
+            <meshLambertMaterial color={palette.palm} side={DoubleSide} />
           </mesh>
         ))}
       </group>
@@ -167,7 +187,7 @@ for (let i = 1; i <= 64; i++) {
   }
   previous = section
 }
-const hair = new Float32Array(hairVertices)
+const hair = smooth(hairVertices)
 
 function DeckChair() {
   return (
@@ -191,11 +211,11 @@ function DeckChair() {
           <group key={i} position={[i * 0.14, 0.49, 0.2]}>
             <mesh position={[0, 0.52, 0.29]} rotation-x={0.51}>
               <boxGeometry args={[0.14, 1.2, 0.045]} />
-              <meshLambertMaterial color={color} />
+              <meshBasicMaterial color={color} vertexColors />
             </mesh>
             <mesh position={[0, 0.055, -0.44]} rotation-x={0.13}>
               <boxGeometry args={[0.14, 0.045, 0.9]} />
-              <meshLambertMaterial color={color} />
+              <meshBasicMaterial color={color} vertexColors />
             </mesh>
           </group>
         )
@@ -211,8 +231,8 @@ function SeatedAvatar() {
       <Oval at={[0, 0.7, 0]} size={[0.34, 0.2, 0.3]} color={palette.shorts} />
       <group position={[0, 1.1, 0.23]} rotation-x={0.48}>
         <mesh scale-z={0.65}>
-          <cylinderGeometry args={[0.37, 0.32, 0.72, 16]} />
-          <meshLambertMaterial color={palette.shirt} flatShading />
+          <cylinderGeometry args={[0.37, 0.32, 0.72, 24]} />
+          <meshBasicMaterial color={palette.shirt} vertexColors />
         </mesh>
         <Oval at={[0, 0.33, 0]} size={[0.41, 0.14, 0.23]} color={palette.shirt} />
         <Rod from={[0, 0.43, 0]} to={[0, 0.48, 0]} radius={0.17} color={palette.shorts} />
@@ -220,11 +240,8 @@ function SeatedAvatar() {
       <Rod from={[0, 1.45, 0.37]} to={[0, 1.69, 0.42]} radius={0.135} color={palette.skin} />
       <Oval at={[0, 1.79, 0.4]} size={[0.265, 0.31, 0.28]} color={palette.skin} />
       <Oval at={[0, 1.77, 0.135]} size={[0.048, 0.056, 0.055]} color={palette.skin} />
-      <mesh>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[hair, 3]} />
-        </bufferGeometry>
-        <meshLambertMaterial color={palette.hair} flatShading side={DoubleSide} />
+      <mesh geometry={hair}>
+        <meshBasicMaterial color={palette.hair} vertexColors side={DoubleSide} />
       </mesh>
       {[-1, 1].map(side => {
         const arm = side * 0.48
@@ -254,14 +271,23 @@ function SeatedAvatar() {
 }
 
 export function IslandGroup() {
+  const island = useRef<Group>(null)
+  const ground = useRef<Mesh<BufferGeometry, MeshBasicMaterial>>(null)
+  useLayoutEffect(() => {
+    const beach = ground.current!
+    const shadow = bakeIsland(island.current!, beach, seatHeight)
+    beach.material.map = shadow
+    beach.material.needsUpdate = true
+    return () => {
+      beach.material.map = null
+      shadow.dispose()
+    }
+  }, [])
+
   return (
-    <>
-      <mesh>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[sand, 3]} />
-          <bufferAttribute attach="attributes-color" args={[sandTint, 3]} />
-        </bufferGeometry>
-        <meshStandardMaterial color={palette.sand} vertexColors roughness={1} flatShading />
+    <group ref={island}>
+      <mesh ref={ground} geometry={sand}>
+        <meshBasicMaterial color={palette.sand} vertexColors />
       </mesh>
       <group name="grass">
         {tufts.map(([x, z, scale, yaw]) => (
@@ -275,8 +301,10 @@ export function IslandGroup() {
         ))}
       </group>
       <Palm />
-      <DeckChair />
-    </>
+      <Baked value={true}>
+        <DeckChair />
+      </Baked>
+    </group>
   )
 }
 
@@ -300,7 +328,7 @@ export function BuoyGroup() {
           const arc = band ? 0.43 : Math.PI / 2 - 0.43
           return (
             <mesh key={i} rotation-z={(i + 1) * Math.PI / 4 - arc / 2}>
-              <torusGeometry args={[1.15, 0.2, 12, band ? 6 : 16, arc]} />
+              <torusGeometry args={[1.15, 0.2, 20, band ? 10 : 24, arc]} />
               <meshStandardMaterial color={band ? palette.cream : palette.red} roughness={0.38} />
             </mesh>
           )

@@ -337,11 +337,33 @@ body {
 
 .hero-scene {
   position: absolute;
-  inset: 0 24% 0 0;
+  inset: 0;
   pointer-events: none;
-  /* Keep the solar disc bright and let the sky and sea fade behind the copy. */
-  mask-image: radial-gradient(ellipse 82% 150% at 18% 34%,
-    black 55%, #000000f5 60%, #000000ad 66%, #00000032 74%, #0000000d 84%, transparent);
+}
+
+@media (width > 1024px) {
+  #hero {
+    background: linear-gradient(#563397, #ea716b 25%, #ffcf82 48%, #e69992 49%, #61adc2 72%, #19385c);
+  }
+
+  #hero .container {
+    --color-text-dark: #17152e;
+    --color-text-muted: #151429;
+    --color-accent-blue: #49203b;
+  }
+
+  #hero .hero-tagline, #hero .cta-label {
+    font-weight: 600;
+  }
+
+  .hero-buttons .btn-secondary {
+    background: #17182f;
+    border-color: #17182f;
+  }
+
+  .hero-buttons .btn-secondary:hover {
+    background: white;
+  }
 }
 
 .hero-wave {

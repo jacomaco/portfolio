@@ -1,13 +1,19 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { Canvas } from '@react-three/fiber'
 import BlockoutScene from './BlockoutScene'
 
 const motion = matchMedia('(prefers-reduced-motion: no-preference)')
+const desktop = matchMedia('(width > 1024px)')
+function subscribeDesktop(update: () => void) {
+  desktop.addEventListener('change', update)
+  return () => desktop.removeEventListener('change', update)
+}
 
 export default function Sunset({ heroProgress, visible = true }: {
   heroProgress?: RefObject<number>
   visible?: boolean
 }) {
+  const wide = useSyncExternalStore(subscribeDesktop, () => desktop.matches)
   const [playing, setPlaying] = useState(motion.matches)
   const progress = useRef(0)
   const [cameraEnabled, setCameraEnabled] = useState(motion.matches)
@@ -41,11 +47,10 @@ export default function Sunset({ heroProgress, visible = true }: {
         fallback={heroProgress ? null : <div>Förhandsvisningen kräver WebGL 2.</div>}
         frameloop="demand"
         flat
-        shadows="percentage"
         dpr={[1, heroProgress ? 1.25 : 1.5]}
         camera={{ near: 0.1, far: 500 }}
       >
-        <BlockoutScene playing={playing && visible} progress={heroProgress ?? progress} />
+        <BlockoutScene playing={playing && visible} progress={heroProgress ?? progress} frame={heroProgress && wide ? 0.76 : 1} />
       </Canvas>
   )
 
