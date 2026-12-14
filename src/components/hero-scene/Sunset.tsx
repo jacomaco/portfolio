@@ -50,7 +50,11 @@ export default function Sunset({ heroProgress, visible = true }: {
         dpr={[1, heroProgress ? 1.25 : 1.5]}
         camera={{ near: 0.1, far: 500 }}
       >
-        <BlockoutScene playing={playing && visible} progress={heroProgress ?? progress} frame={heroProgress && wide ? 0.76 : 1} />
+        <BlockoutScene
+          playing={playing && visible}
+          progress={heroProgress && !playing ? null : heroProgress ?? progress}
+          frame={heroProgress && wide ? 0.76 : 1}
+        />
       </Canvas>
   )
 

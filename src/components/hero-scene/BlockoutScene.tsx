@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { seaFragment, seaVertex, shoreFragment, shoreVertex } from './sea'
-import { Color, Group, MathUtils, PerspectiveCamera, Vector3, type Object3D, type ShaderMaterial } from 'three'
+import { diveFragment, diveVertex, seaFragment, seaVertex, shoreFragment, shoreVertex } from './sea'
+import { Color, Group, MathUtils, PerspectiveCamera, Vector3, type Mesh, type Object3D, type PlaneGeometry, type ShaderMaterial } from 'three'
 import { getComposition, palette } from './composition'
 import { fill, hemisphere, sun } from './lighting'
 import { BuoyGroup, IslandGroup, shoreBand, shoreDepth } from './BlockoutSubjects'
@@ -43,7 +43,7 @@ function dampPointer(current: number, target: number, dt: number) {
 }
 
 export default function BlockoutScene({ playing, progress, frame }: {
-  playing: boolean; progress: RefObject<number>; frame: number
+  playing: boolean; progress: RefObject<number> | null; frame: number
 }) {
   const size = useThree(state => state.size)
   const camera = useThree(state => state.camera)
@@ -58,7 +58,8 @@ export default function BlockoutScene({ playing, progress, frame }: {
     const scale = -320 / z
     return skyGradient(sky.width, sky.height, x * scale, y * scale, sun.radius * scale)
   }, [view])
-  const subjects = useRef<Group>(null)
+  const above = useRef<Group>(null)
+  const dive = useRef<Mesh<PlaneGeometry, ShaderMaterial>>(null)
   const backdrop = useRef<Group>(null)
   const travel = useRef(0)
   const uniforms = useMemo(() => ({
@@ -103,10 +104,11 @@ export default function BlockoutScene({ playing, progress, frame }: {
   }, [canvas, playing])
 
   useFrame((_, delta) => {
-    if (!view || !backdrop.current || !sea.current) return
+    if (!view || !backdrop.current || !sea.current || !above.current || !dive.current) return
     const dt = Math.min(delta, 0.08)
     let x = 0, y = 0
-    if (playing) {
+    if (!progress) travel.current = 0
+    else if (playing) {
       const gap = progress.current - travel.current
       travel.current += Math.abs(gap) < 0.0001 ? gap : gap * (1 - Math.exp(-7 * delta))
       const mouse = pointer.current
@@ -124,25 +126,26 @@ export default function BlockoutScene({ playing, progress, frame }: {
       x = mouse.x = dampPointer(mouse.x, mouse.targetX, dt)
       y = mouse.y = dampPointer(mouse.y, mouse.targetY, dt)
     }
-    const p = travel.current * travel.current * (3 - 2 * travel.current)
-    const wide = Math.min(1, Math.max(0, aspect - 0.6))
-    // Keep the island's framing by trading most of the turn for camera travel.
-    const scrollYaw = Math.min(0.115, aspect * 0.065) * p
-    const yaw = scrollYaw - x * Math.min(0.032, 0.018 * aspect)
-    const tilt = 0.065 * p + y * 0.014
-    const turnShare = 0.1
-    const depth = 14 - (0.85 + 1.55 * wide) * p
-    const translation = depth * (1 - turnShare)
-    camera.rotation.set(view.camera.pitch - tilt * turnShare, yaw * turnShare, 0, 'YXZ')
-    camera.position.set(
-      view.island.position[0] * 0.23 * wide * p + 12 * scrollYaw * (1 - wide) - translation * yaw,
-      view.camera.height - (0.32 + 0.21 * wide) * p - translation * tilt,
-      depth,
-    )
+    // Reach the surface while the horizon is still visible. Slow the descent
+    // around zero so the passing wave has time to travel across the lens.
+    const p = MathUtils.smoothstep(travel.current, 0, 0.78)
+    const level = 1 - 2 * p
+    const height = view.camera.height * level * (0.4 + 0.6 * level * level)
+    const yaw = -x * Math.min(0.032, 0.018 * aspect)
+    const tilt = y * 0.014 * MathUtils.smoothstep(Math.abs(height), 0.1, 1.2)
+    const depth = 14 - 1.2 * p
+    const translation = depth * 0.9
+    camera.rotation.set(view.camera.pitch - 0.045 * p - tilt * 0.1, yaw * 0.1, 0, 'YXZ')
+    camera.position.set(-translation * yaw, height - translation * tilt, depth)
+    // Only draw both sides while a wave can intersect the camera's field of view.
+    above.current.visible = camera.position.y > -1
+    dive.current.visible = camera.position.y < 1
     // A distant sky follows translation only, never the camera's rotation.
     backdrop.current.position.copy(camera.position)
     if (!playing) return
     const t = sea.current.uniforms.time.value += dt
+    invalidate()
+    if (!above.current.visible) return
     const [float, crown, gull, grass, gullHead] = moving.current
     const sway = 0.025 * Math.sin(t * 2.4)
     if (float && crown && gull) {
@@ -165,7 +168,6 @@ export default function BlockoutScene({ playing, progress, frame }: {
         grass.children[i].rotation.z = 2 * sway + 0.065 * Math.sin(t * 1.36 + i * 0.7)
       }
     }
-    invalidate()
   })
 
   useLayoutEffect(() => {
@@ -177,9 +179,11 @@ export default function BlockoutScene({ playing, progress, frame }: {
   }, [aspect, camera, invalidate, view])
 
   useLayoutEffect(() => {
-    if (!view || !subjects.current || !sea.current || !surf.current) return
-    // Fiber copies each uniform on mount. Bind both shaders to one clock.
+    if (!view || !above.current || !sea.current || !surf.current || !dive.current) return
+    // Fiber copies uniforms on mount. Share the clock and sun across the waterline.
     surf.current.uniforms.time = sea.current.uniforms.time
+    dive.current.material.uniforms.time = sea.current.uniforms.time
+    dive.current.material.uniforms.sunX = sea.current.uniforms.sunX
     const [x, y, z] = view.sun.position
     const { pitch } = view.camera
     sea.current.uniforms.sunX.value = x / -(z * Math.cos(pitch) + y * Math.sin(pitch))
@@ -187,41 +191,46 @@ export default function BlockoutScene({ playing, progress, frame }: {
     sea.current.uniforms.buoy.value.set(position[0], position[2], 1 / scale)
     const { island } = view
     sea.current.uniforms.island.value.set(island.position[0], island.position[2], 1 / island.scale)
-    moving.current = ['float', 'crown', 'gull', 'grass', 'gullHead'].map(name => subjects.current?.getObjectByName(name))
+    moving.current = ['float', 'crown', 'gull', 'grass', 'gullHead'].map(name => above.current?.getObjectByName(name))
     invalidate()
   }, [view, invalidate])
 
   if (!view || !skyColors) return null
   return (
     <>
-      <group ref={backdrop} rotation-x={view.camera.pitch}>
-        <mesh position={[0, view.sky.height * (skyHeight + 2 * skyBottom) / 4, -320]} scale={[view.sky.width * skyWidth, view.sky.height * skyHeight / 2, 1]}>
-          <planeGeometry args={[1, 1, columns, rows]}>
-            <bufferAttribute attach="attributes-color" args={[skyColors, 3]} />
-          </planeGeometry>
-          <meshBasicMaterial vertexColors />
-        </mesh>
-        <mesh position={view.sun.position} scale={view.sun.radius}>
-          <circleGeometry args={[1, 80]} />
-          <meshBasicMaterial color={palette.sun} />
-        </mesh>
-      </group>
-      <mesh frustumCulled={false}>
-        <planeGeometry args={[1, 1, 80, 128]} />
-        <shaderMaterial ref={sea} uniforms={uniforms} vertexShader={seaVertex} fragmentShader={seaFragment} />
+      <mesh ref={dive} frustumCulled={false} renderOrder={1}>
+        <planeGeometry args={[2, 2]} />
+        <shaderMaterial transparent depthTest={false} depthWrite={false}
+          uniforms={uniforms} vertexShader={diveVertex} fragmentShader={diveFragment} />
       </mesh>
-      <mesh {...view.island}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[shoreBand, 3]} />
-          <bufferAttribute attach="attributes-depth" args={[shoreDepth, 1]} />
-        </bufferGeometry>
-        <shaderMaterial transparent depthWrite={false} polygonOffset polygonOffsetFactor={-1}
-          ref={surf} vertexShader={shoreVertex} fragmentShader={shoreFragment} />
-      </mesh>
-      <hemisphereLight args={hemisphere} />
-      <directionalLight {...fill} />
-      <directionalLight {...sun} />
-      <group ref={subjects}>
+      <group ref={above}>
+        <group ref={backdrop} rotation-x={view.camera.pitch}>
+          <mesh position={[0, view.sky.height * (skyHeight + 2 * skyBottom) / 4, -320]} scale={[view.sky.width * skyWidth, view.sky.height * skyHeight / 2, 1]}>
+            <planeGeometry args={[1, 1, columns, rows]}>
+              <bufferAttribute attach="attributes-color" args={[skyColors, 3]} />
+            </planeGeometry>
+            <meshBasicMaterial vertexColors />
+          </mesh>
+          <mesh position={view.sun.position} scale={view.sun.radius}>
+            <circleGeometry args={[1, 80]} />
+            <meshBasicMaterial color={palette.sun} />
+          </mesh>
+        </group>
+        <mesh frustumCulled={false}>
+          <planeGeometry args={[1, 1, 80, 128]} />
+          <shaderMaterial ref={sea} uniforms={uniforms} vertexShader={seaVertex} fragmentShader={seaFragment} />
+        </mesh>
+        <mesh {...view.island}>
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" args={[shoreBand, 3]} />
+            <bufferAttribute attach="attributes-depth" args={[shoreDepth, 1]} />
+          </bufferGeometry>
+          <shaderMaterial transparent depthWrite={false} polygonOffset polygonOffsetFactor={-1}
+            ref={surf} vertexShader={shoreVertex} fragmentShader={shoreFragment} />
+        </mesh>
+        <hemisphereLight args={hemisphere} />
+        <directionalLight {...fill} />
+        <directionalLight {...sun} />
         <group {...view.island}>
           <IslandGroup />
         </group>

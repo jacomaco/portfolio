@@ -15,7 +15,9 @@ export const seaVertex = `
     // Keep the foam and the ring seated at the waterline.
     float openSea = smoothstep(5.9, 7.6, length(surface - island.xy) * island.z)
                   * smoothstep(1.6, 2.8, length(surface - buoy.xy) * buoy.z);
-    vec4 clip = projectionMatrix * viewMatrix * vec4(x, 0.078 * swell * openSea, z, 1.0);
+    // Near the crossing the lens shader takes over the wave silhouette.
+    float height = 0.078 * swell * openSea * smoothstep(0.08, 0.65, cameraPosition.y);
+    vec4 clip = projectionMatrix * viewMatrix * vec4(x, height, z, 1.0);
     if (distanceZ > 52.0) {
       float across = clip.x / clip.w;
       clip.y -= 0.026 * across * across * smoothstep(52.0, 275.0, distanceZ) * clip.w;
@@ -46,7 +48,7 @@ export const seaFragment = `
     float wave = 0.29 * swell + 0.38 * a + 0.21 * b + 0.12 * c;
     // Keep the sunlit middle distance bright; deepen the troughs in the foreground.
     float deep = smoothstep(0.16, 0.43, depression);
-    vec3 blue = mix(water, vec3(0.012, 0.065, 0.16), deep);
+    vec3 blue = mix(water, vec3(0.011, 0.042, 0.108), deep);
     blue *= 1.0 + (0.32 + 0.2 * deep) * wave;
     blue += vec3(0.12, 0.28, 0.27) * smoothstep(0.49, 0.9, wave + 0.09 * c);
     float haze = smoothstep(0.0, 0.21, depression + wave * 0.032);
@@ -58,6 +60,9 @@ export const seaFragment = `
     float glint = smoothstep(-0.26 + near * 0.79, 0.14 + near * 0.62, wave);
     color = mix(color, vec3(1.0, 0.39, 0.12), exp(-0.38 * offset * offset) * (0.42 - 0.37 * near));
     color = mix(color, vec3(1.0, 0.83, 0.42), path * glint);
+    // Concentrate the brightest glints on the sun-facing slopes.
+    float sparkle = smoothstep(0.34, 0.78, wave + 0.22 * b - 0.16 * c);
+    color = mix(color, vec3(1.0, 0.96, 0.76), sparkle * path * haze);
 
     // Radius in the ring's local units. The swell follows its bobbing period.
     vec2 local = (surface - buoy.xy) * buoy.z;
@@ -71,6 +76,67 @@ export const seaFragment = `
       color = mix(color, vec3(0.74, 0.92, 0.91), wake * smoothstep(0.0, 0.22, edge) * (0.36 + 0.24 * b));
     }
     gl_FragColor = vec4(color, 1.0);
+    #include <colorspace_fragment>
+  }
+`
+
+export const diveVertex = `
+  varying vec3 ray;
+  void main() {
+    vec2 slope = position.xy / vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    ray = vec3(slope, -1.0) * mat3(viewMatrix);
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`
+
+export const diveFragment = `
+  varying vec3 ray;
+  uniform float time, sunX;
+
+  // Small rising bubbles at different distances give the descent a scale.
+  float bubbles(vec2 p, float speed) {
+    p.y -= time * speed;
+    vec2 cell = floor(p);
+    float seed = fract(sin(dot(cell, vec2(43.7, 95.1))) * 4321.0);
+    vec2 center = 0.25 + 0.5 * fract(seed * vec2(7.5, 23.2));
+    center.x += 0.07 * sin(time + seed * 31.0);
+    vec2 d = fract(p) - center;
+    float radius = 0.012 + 0.045 * seed;
+    float rim = abs(length(d) - radius);
+    return (1.0 - smoothstep(0.003, 0.018, rim)) * (0.4 + 0.6 * smoothstep(0.0, radius, d.y));
+  }
+
+  void main() {
+    // Intersect each viewing ray with the swell just in front of the lens.
+    vec3 lens = cameraPosition + 1.55 * ray;
+    float roll = sin(3.2 * lens.x - 1.48 * time + lens.z);
+    float ripple = sin(10.0 * lens.x + 1.96 * time + roll);
+    float crest = 0.045 * roll + 0.012 * ripple;
+    float below = crest + 0.07 - lens.y;
+    float edge = max(0.002, fwidth(below));
+    if (below < -edge) discard;
+
+    float depth = max(0.0, below);
+    // Keep the shallows bright behind the dark hero copy until it scrolls out.
+    float light = exp(-0.45 * depth - 1.25 * max(0.0, depth - 1.8));
+    // Match the portfolio's midnight blue at depth.
+    vec3 color = mix(vec3(0.011, 0.019, 0.048), vec3(0.11, 0.58, 0.63), light);
+    // Warm shafts spread from the same sun as the reflection above water.
+    float spread = (ray.x / -ray.z - sunX) / (1.0 + 0.55 * depth);
+    float beam = sin(34.0 * spread + 0.55 * time + sin(9.0 * spread - time));
+    beam += 0.55 * sin(79.0 * spread - 0.73 * time);
+    color += vec3(0.35, 0.33, 0.19) * (0.6 + 0.28 * beam) * exp(-6.0 * spread * spread - depth);
+    vec2 drift = cameraPosition.xy;
+    float air = 0.35 * bubbles(4.0 * (drift + 2.4 * ray.xy), 0.53)
+              + 0.16 * bubbles(3.0 * (drift + 6.0 * ray.xy), 0.32);
+    color += vec3(0.68, 0.93, 1.0) * air * smoothstep(0.02, 0.16, depth);
+    // A translucent trough under a thin rim catches the sunset near the sun.
+    float rim = exp(-depth * 115.0);
+    float gold = exp(-15.0 * spread * spread);
+    color *= 1.0 - 0.28 * exp(-38.0 * depth);
+    vec3 rimLight = mix(vec3(0.65, 0.95, 1.0), vec3(1.0, 0.82, 0.51), gold);
+    color = mix(color, rimLight, rim * (0.76 + 0.18 * ripple));
+    gl_FragColor = vec4(color, smoothstep(-edge, edge, below));
     #include <colorspace_fragment>
   }
 `
