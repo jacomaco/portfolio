@@ -10,6 +10,7 @@ interface Project {
   illustration: string;
   role?: string;
   description: string;
+  walkthrough: [string, string, string];
   features: string[];
   technologies: string[];
   link: string;
@@ -25,6 +26,7 @@ const projects: Project[] = [
   {
     name: 'Föreningen Sicklaslussen',
     illustration: canal,
+    walkthrough: ['Redaktören lägger in ett foto i Pages CMS.', 'Vid publicering skapar bildverktyget flera storlekar av fotot.', 'Besökaren öppnar albumet och bläddrar med tangentbordet eller genom att svepa.'],
     role: 'Webbutvecklare / Webbansvarig (ideellt uppdrag)',
     description: 'Komplett ombyggnad av föreningens föråldrade statiska webbplats till en modern, mobilanpassad och helt gratis sajt med Eleventy, GitHub Pages och ett webbläsarbaserat CMS. Ansvarade för hela kedjan: innehållsmigrering, design/layout, bildoptimering, sök, tillgänglighet, CI/CD, domän/DNS och dokumentation för överlämning till föreningen.',
     features: [
@@ -44,6 +46,7 @@ const projects: Project[] = [
   {
     name: 'Kornets Hälso Spa',
     illustration: spa,
+    walkthrough: ['Besökaren utforskar behandlingarna på mobilen.', 'Omdömen och vanliga frågor ger stöd inför valet.', 'Bokningslänken leder vidare till Bokadirekt för val av tid.'],
     role: 'Frontendutvecklare / webbutvecklare · Maj–augusti 2026 · Soloansvarig',
     description: 'Utvecklade och driftsatte en responsiv one-page-webbplats åt Kornets Hälso Spa på Södermalm i Stockholm. Ansvarade för hela den tekniska leveransen – från komponentarkitektur och styling till CI/CD, custom domain och produktion.',
     features: [
@@ -60,6 +63,7 @@ const projects: Project[] = [
   {
     name: 'Star Match',
     illustration: stars,
+    walkthrough: ['En administratör publicerar en ledig tjänst.', 'Kandidaten skickar in sin ansökan och laddar upp sitt CV.', 'Rekryteraren hanterar ansökan i administrationspanelen.'],
     description: 'En komplett fullstack-rekryteringsplattform byggd med MERN-stacken. Plattformen erbjuder publicering av jobbannonser, hantering av kandidatansökningar och ett skräddarsytt CMS för administratörer.',
     features: [
       'Responsivt gränssnitt i React och Tailwind CSS',
@@ -74,6 +78,7 @@ const projects: Project[] = [
   {
     name: 'Jobbql — Auto-Apply Pipeline',
     illustration: flight,
+    walkthrough: ['JobTech levererar nya annonser från Arbetsförmedlingen.', 'Systemet jämför annonsen med kandidatprofilen och skapar ett anpassat CV.', 'Ett unikt index hindrar samma annons från att läggas i kandidatens kö två gånger.'],
     description: 'Ett automationsverktyg som hämtar jobbannonser från Arbetsförmedlingens API, analyserar dem mot en kandidatprofil med AI, och genererar skräddarsydda CV:n. Systemet hanterar hela flödet från datainsamling till ansökningskö med dubblettskydd.',
     features: [
       'Realtidshämtning av jobbannonser via JobTech Dev Stream API',
@@ -90,7 +95,15 @@ const projects: Project[] = [
 
 const ProjectCard = ({ project }: ProjectCardProps) => (
   <article className="project-card">
-    <img className="project-art" src={project.illustration} width="420" height="300" alt="" loading="lazy" />
+    <div>
+      <img className="project-art" src={project.illustration} width="420" height="300" alt="" loading="lazy" />
+      <details onToggle={() => ScrollTrigger.refresh(true)}>
+        <summary>Så fungerar {project.name.split(' — ')[0]}</summary>
+        <ol className="walkthrough">
+          {project.walkthrough.map(step => <li key={step}>{step}</li>)}
+        </ol>
+      </details>
+    </div>
     <div className="project-content">
       {project.wip && <p className="project-meta">Under utveckling</p>}
       <h3 className="project-title">{project.name}</h3>

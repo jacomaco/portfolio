@@ -19,7 +19,6 @@ function App() {
         <main>
           <Hero />
           <About />
-          <WaveDivider upperColor="var(--color-bg-light)" lowerColor="var(--color-coral-start)" flip={true} />
           <Experience />
           <WaveDivider upperColor="var(--color-bg-light)" lowerColor="var(--color-hero-start)" />
           <Education />
@@ -30,10 +29,7 @@ function App() {
           <Projects />
           <WaveDivider upperColor="var(--color-hero-start)" lowerColor="var(--color-coral-start)" />
           <Contact />
-          <div className="footer-waves">
-            <WaveDivider lowerColor="var(--color-hero-start)" upperColor="var(--color-coral-start)" />
-            <WaveDivider lowerColor="var(--color-hero-start)" upperColor="var(--color-bg-light)" flip={true} />
-          </div>
+          <WaveDivider upperColor="var(--color-coral-start)" lowerColor="var(--color-bg-light)" />
         </main>
         <footer className="footer">
           <p>© {new Date().getFullYear()} Jacob Knuts Johansson. Alla rättigheter förbehållna.</p>

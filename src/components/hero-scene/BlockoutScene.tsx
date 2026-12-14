@@ -42,7 +42,8 @@ function dampPointer(current: number, target: number, dt: number) {
   return Math.abs(next - target) < 0.0001 ? target : next
 }
 
-export default function BlockoutScene({ playing, progress, frame }: {
+export default function BlockoutScene({ playing, progress, frame, stretch }: {
+  stretch?: RefObject<number>
   playing: boolean; progress: RefObject<number> | null; frame: number
 }) {
   const size = useThree(state => state.size)
@@ -61,10 +62,11 @@ export default function BlockoutScene({ playing, progress, frame }: {
   const above = useRef<Group>(null)
   const dive = useRef<Mesh<PlaneGeometry, ShaderMaterial>>(null)
   const backdrop = useRef<Group>(null)
-  const travel = useRef(0)
+  const travel = useRef(progress?.current ?? 0)
   const uniforms = useMemo(() => ({
     time: { value: 0 }, sunX: { value: 0 }, water: { value: new Color(palette.water) },
     buoy: { value: new Vector3() }, island: { value: new Vector3() },
+    descent: { value: 0 }, stretch: { value: 1 },
   }), [])
   const sea = useRef<ShaderMaterial>(null)
   const surf = useRef<ShaderMaterial>(null)
@@ -140,6 +142,11 @@ export default function BlockoutScene({ playing, progress, frame }: {
     // Only draw both sides while a wave can intersect the camera's field of view.
     above.current.visible = camera.position.y > -1
     dive.current.visible = camera.position.y < 1
+    if (dive.current.visible) {
+      const water = dive.current.material.uniforms
+      water.descent.value = Math.max(0, travel.current - 0.55)
+      water.stretch.value = stretch?.current ?? 1
+    }
     // A distant sky follows translation only, never the camera's rotation.
     backdrop.current.position.copy(camera.position)
     if (!playing) return
@@ -217,7 +224,7 @@ export default function BlockoutScene({ playing, progress, frame }: {
           </mesh>
         </group>
         <mesh frustumCulled={false}>
-          <planeGeometry args={[1, 1, 80, 128]} />
+          <planeGeometry args={[1, 1, size.width < 768 ? 48 : 80, 128]} />
           <shaderMaterial ref={sea} uniforms={uniforms} vertexShader={seaVertex} fragmentShader={seaFragment} />
         </mesh>
         <mesh {...view.island}>

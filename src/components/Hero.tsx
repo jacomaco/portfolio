@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import WaveDivider from './WaveDivider';
 import { scrollToSection } from './SmoothScroll';
 import SceneBoundary from './hero-scene/SceneBoundary';
 
@@ -10,6 +9,8 @@ const Sunset = lazy(() => import('./hero-scene/Sunset'));
 
 function HeroBackground() {
   const progress = useRef(0);
+  const layer = useRef<HTMLDivElement>(null);
+  const stretch = useRef(1);
   // Don't fetch Three.js for visits that start further down the page.
   const [visible, setVisible] = useState<boolean | null>(null);
   useEffect(() => {
@@ -17,27 +18,63 @@ function HeroBackground() {
     const observer = new IntersectionObserver(([entry]) => {
       setVisible(previous => entry.isIntersecting || (previous === null ? null : false));
     });
-    observer.observe(hero);
+    const about = document.getElementById('about')!;
+    const scene = layer.current!;
+    observer.observe(scene);
+
+    // Follow ScrollSmoother's visual position, not the native scroll offset.
+    // Stop at the bottom of About so the next divider scrolls away with it.
+    let heroHeight = 0;
+    let aboutHeight = 0;
+    let expansion = 0;
+    const update = (self: ScrollTrigger) => {
+      if (!heroHeight || reducedMotion.matches) return;
+      const distance = self.progress * (self.end - self.start);
+      progress.current = distance / heroHeight;
+      // The short mobile canvas grows upwards once the lens is underwater.
+      const k = Math.min(1, Math.max(0, (progress.current - 0.55) / 0.42));
+      stretch.current = 1 + expansion * k * k * (3 - 2 * k);
+      scene.style.transform = `translateY(${Math.min(distance, aboutHeight)}px) scaleY(${stretch.current})`;
+    };
+    const measure = (self: ScrollTrigger) => {
+      heroHeight = hero.offsetHeight;
+      aboutHeight = about.offsetHeight;
+      expansion = heroHeight / scene.offsetHeight - 1;
+      update(self);
+    };
     const trigger = ScrollTrigger.create({
       trigger: hero,
       start: 'top top',
+      endTrigger: about,
       end: 'bottom top',
-      onUpdate: self => { progress.current = self.progress; },
+      onUpdate: update,
+      onRefresh: measure,
     });
-    progress.current = trigger.progress;
+    measure(trigger);
+    const syncMotion = () => {
+      scene.style.transform = '';
+      progress.current = 0;
+      stretch.current = 1;
+      measure(trigger);
+    };
+    reducedMotion.addEventListener('change', syncMotion);
     return () => {
+      reducedMotion.removeEventListener('change', syncMotion);
       observer.disconnect();
       trigger.kill();
     };
   }, []);
 
-  if (visible === null) return null;
   return (
-    <SceneBoundary>
-      <Suspense fallback={null}>
-        <Sunset heroProgress={progress} visible={visible} />
-      </Suspense>
-    </SceneBoundary>
+    <div ref={layer} className="hero-scene" aria-hidden="true">
+      {visible !== null && (
+        <SceneBoundary>
+          <Suspense fallback={null}>
+            <Sunset heroProgress={progress} stretch={stretch} visible={visible} />
+          </Suspense>
+        </SceneBoundary>
+      )}
+    </div>
   );
 }
 
@@ -110,7 +147,6 @@ const Hero = () => {
         </div>
       </div>
       <HeroBackground />
-      <WaveDivider upperColor="transparent" lowerColor="var(--color-coral-start)" fillBottom={true} className="hero-wave" />
     </section>
   );
 };

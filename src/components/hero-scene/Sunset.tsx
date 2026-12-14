@@ -9,7 +9,8 @@ function subscribeDesktop(update: () => void) {
   return () => desktop.removeEventListener('change', update)
 }
 
-export default function Sunset({ heroProgress, visible = true }: {
+export default function Sunset({ heroProgress, stretch, visible = true }: {
+  stretch?: RefObject<number>
   heroProgress?: RefObject<number>
   visible?: boolean
 }) {
@@ -46,19 +47,21 @@ export default function Sunset({ heroProgress, visible = true }: {
         aria-label="Tropisk solnedgång över havet. En person vilar i en solstol under en palm på en sandö. En mås står på en livboj."
         fallback={heroProgress ? null : <div>Förhandsvisningen kräver WebGL 2.</div>}
         frameloop="demand"
+        resize={{ offsetSize: true }}
         flat
-        dpr={[1, heroProgress ? 1.25 : 1.5]}
+        dpr={[1, heroProgress ? (wide ? 1.25 : 1) : 1.5]}
         camera={{ near: 0.1, far: 500 }}
       >
         <BlockoutScene
           playing={playing && visible}
+          stretch={stretch}
           progress={heroProgress && !playing ? null : heroProgress ?? progress}
           frame={heroProgress && wide ? 0.76 : 1}
         />
       </Canvas>
   )
 
-  if (heroProgress) return <div className="hero-scene" aria-hidden="true">{canvas}</div>
+  if (heroProgress) return canvas
 
   return (
     <>

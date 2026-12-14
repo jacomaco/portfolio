@@ -75,9 +75,7 @@ const Experience = () => {
                   <span className="experience-company">{job.company}</span>
                 </div>
                 <ul className="experience-bullets">
-                  {job.bullets.map((bullet, i) => (
-                    <li key={i}>{bullet}</li>
-                  ))}
+                  {job.bullets.map(bullet => <li key={bullet}>{bullet}</li>)}
                 </ul>
               </div>
             ))}

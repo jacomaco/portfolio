@@ -244,29 +244,6 @@ body {
   margin-bottom: -2px;
 }
 
-.footer-waves {
-  line-height: 0;
-  margin-top: -3px;
-  background: var(--color-hero-start);
-  overflow: hidden;
-}
-
-/* Give the top wave an alternate reverse direction and slower duration for chaotic liquid morphing */
-.footer-waves .wave-divider-container:first-child .wave-svg {
-  animation-duration: 22s;
-  animation-direction: alternate-reverse;
-}
-
-/* Give the bottom wave a faster duration */
-.footer-waves .wave-divider-container:last-child .wave-svg {
-  animation-duration: 16s;
-  animation-delay: -5s;
-}
-
-.footer-waves .wave-divider-container:last-child {
-  margin-top: -10px;
-}
-
 .wave-svg {
   position: relative;
   left: 0;
@@ -274,6 +251,7 @@ body {
   width: 200%;
   height: 70px;
   animation: moveWave 15s ease-in-out infinite alternate;
+  animation-play-state: paused;
   transform-origin: center;
   /* Viktigt: animera inte transform här. En transform-animation får ett
      eget compositor-lager, och när ScrollSmoother samtidigt flyttar
@@ -281,6 +259,10 @@ body {
      Genom att animera `left` ritas vågen in i samma lager som resten av
      sidan och kanterna förblir knivskarpa. */
   shape-rendering: geometricPrecision;
+}
+
+.wave-svg.in-view {
+  animation-play-state: running;
 }
 
 .wave-flip {
@@ -307,9 +289,6 @@ body {
   .wave-svg {
     height: 110px; 
   }
-  .footer-waves .wave-divider-container:last-child {
-    margin-top: -15px;
-  }
 }
 
 #hero {
@@ -322,7 +301,6 @@ body {
   color: white;
   padding: 90px 4% 110px;
   position: relative;
-  overflow: hidden;
 }
 
 #hero .container {
@@ -338,7 +316,12 @@ body {
 .hero-scene {
   position: absolute;
   inset: 0;
+  transform-origin: bottom;
   pointer-events: none;
+}
+
+.hero-scene > div {
+  pointer-events: none !important;
 }
 
 @media (width > 1024px) {
@@ -364,17 +347,6 @@ body {
   .hero-buttons .btn-secondary:hover {
     background: white;
   }
-}
-
-.hero-wave {
-  position: absolute;
-  top: auto;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  z-index: 2;
-  margin-top: 0;
-  margin-bottom: 0;
 }
 
 .hero-title {
@@ -497,13 +469,30 @@ body {
   align-items: center;
 }
 
+#about {
+  position: relative;
+  color: #f5fbff;
+  padding-bottom: clamp(5rem, 10vw, 8rem);
+}
+
+#about > .wave-divider-container {
+  position: absolute;
+  top: auto;
+  bottom: 0;
+  pointer-events: none;
+}
+
 .about-photo {
-  overflow: hidden;
-  aspect-ratio: 9 / 10;
-  border-radius: 50% 50% 12px 12px / 45% 45% 12px 12px;
+  position: relative;
+  aspect-ratio: 1;
+  border: 5px solid #fff3cc;
+  border-radius: 50%;
+  box-shadow: 0 0 0 10px #94e6ee30, 0 18px 40px #00102c55;
 }
 
 .about-image {
+  border-radius: 50%;
+  object-position: center top;
   display: block;
   width: 100%;
   height: 100%;
@@ -584,13 +573,28 @@ body {
 }
 
 .skill-category {
-  grid-template-columns: 25% 1fr;
+  grid-template-columns: 25% minmax(0, 1fr);
   padding-block: 1.25rem;
 }
 
 .skill-category h3 {
   font-size: 1.375rem;
   padding-top: .125rem;
+}
+
+.walkthrough {
+  padding: .75rem 0 0 1.5rem;
+  color: var(--color-text-muted);
+  font-size: 1rem;
+}
+
+.walkthrough li {
+  padding: 0 0 .75rem .4rem;
+}
+
+.walkthrough li::marker {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .skill-tags, .project-tech {
@@ -781,6 +785,17 @@ body {
   max-width: 32ch;
 }
 
+.surface-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .75rem;
+  margin-top: 1.5rem;
+  min-height: 44px;
+  color: var(--accent);
+  text-underline-offset: .25em;
+  font-weight: 600;
+}
+
 .contact-links {
   border-bottom: 1px solid var(--line);
 }
@@ -902,9 +917,6 @@ body {
   .hero-buttons { gap: .6rem; flex-wrap: wrap; }
   .hero-buttons .btn { padding: .7rem 1rem; font-size: .9rem; }
 
-  .skill-category {
-    grid-template-columns: 14rem 1fr;
-  }
 }
 
 @media (max-width: 760px) {

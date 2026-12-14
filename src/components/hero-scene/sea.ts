@@ -91,7 +91,7 @@ export const diveVertex = `
 
 export const diveFragment = `
   varying vec3 ray;
-  uniform float time, sunX;
+  uniform float time, sunX, descent, stretch;
 
   // Small rising bubbles at different distances give the descent a scale.
   float bubbles(vec2 p, float speed) {
@@ -126,9 +126,12 @@ export const diveFragment = `
     float beam = sin(34.0 * spread + 0.55 * time + sin(9.0 * spread - time));
     beam += 0.55 * sin(79.0 * spread - 0.73 * time);
     color += vec3(0.35, 0.33, 0.19) * (0.6 + 0.28 * beam) * exp(-6.0 * spread * spread - depth);
-    vec2 drift = cameraPosition.xy;
-    float air = 0.35 * bubbles(4.0 * (drift + 2.4 * ray.xy), 0.53)
-              + 0.16 * bubbles(3.0 * (drift + 6.0 * ray.xy), 0.32);
+    // Keep bubbles round as the mobile viewport opens. The nearby layer
+    // travels faster than the distant bubbles during the continued descent.
+    vec2 field = vec2(ray.x, ray.y * stretch);
+    vec2 drift = vec2(cameraPosition.x, 0.28 * cameraPosition.y - 2.1 * descent);
+    float air = 0.35 * bubbles(4.0 * (drift + 2.4 * field), 0.37)
+              + 0.16 * bubbles(3.0 * (drift + 6.0 * field), 0.22);
     color += vec3(0.68, 0.93, 1.0) * air * smoothstep(0.02, 0.16, depth);
     // A translucent trough under a thin rim catches the sunset near the sun.
     float rim = exp(-depth * 115.0);
