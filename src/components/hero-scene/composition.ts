@@ -28,12 +28,20 @@ export function getComposition(aspect: number, frame: number) {
   }
 
   const sunDepth = 100
+  const sunX = (mix(0.66, 0.59) * frame - 0.5) * frameWidth * sunDepth
+  const sunY = 0.17 * frameHeight * sunDepth
+  // The disc is in the pitched sky frame. Raise the light above its true
+  // elevation to keep the cast shadows readable on the small beach.
+  const elevation = sunY * Math.cos(pitch) + sunDepth * Math.sin(pitch)
+  const depth = sunDepth * Math.cos(pitch) - sunY * Math.sin(pitch)
   return {
     camera: { height, pitch, fov },
-    island: subject(0, mix(0.33, 0.22), mix(0.58, 0.30), 6.2),
-    buoy: subject(-1.4, mix(0.78, 0.49), mix(0.22, 0.12), 2.7),
+    island: subject(0, mix(0.34, 0.235), mix(0.62, 0.32), 6.65),
+    buoy: subject(-1.4, frame < 1 ? mix(0.73, 0.58) : mix(0.82, 0.55), mix(0.2, 0.11), 2.7),
+    boat: subject(-100, frame < 1 ? 0.68 : 0.86, 0.069, 6),
     sun: {
-      position: [(mix(0.66, 0.59) * frame - 0.5) * frameWidth * sunDepth, 0.17 * frameHeight * sunDepth, -sunDepth] as const,
+      position: [sunX, sunY, -sunDepth] as const,
+      direction: [sunX, 4 * elevation, -depth] as const,
       radius: Math.min(0.09 * frameHeight, 0.15 * frameWidth * frame) * sunDepth,
     },
     sky: { width: frameWidth * 320, height: frameHeight * 320 },

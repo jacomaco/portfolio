@@ -41,7 +41,6 @@ const SmoothScroll = ({ children }: { children: ReactNode }) => {
       content: '#smooth-content',
       smooth: reduced.matches ? 0 : 1.2,
       effects: false,
-      smoothTouch: reduced.matches ? 0 : 0.1,
       // Section links own both focus and scroll; don't recenter their headings.
       onFocusIn: (_, event) => !(event.target instanceof HTMLHeadingElement),
       // Avrunda innehållets translation till hela pixlar. Annars ritas
@@ -49,7 +48,8 @@ const SmoothScroll = ({ children }: { children: ReactNode }) => {
       // vågkanter och sektionsgränser att skälva (subpixel-resampling).
       // Finns i ScrollSmoother men saknas i typdefinitionerna.
       wholePixels: true,
-      onStop: reduced.matches ? undefined : snapToNearestSection,
+      // A slow swipe can trigger onStop between touch moves and snap back mid-gesture.
+      onStop: reduced.matches || ScrollTrigger.isTouch === 1 ? undefined : snapToNearestSection,
     } as ScrollSmoother.Vars);
 
     let smoother = createSmoother();

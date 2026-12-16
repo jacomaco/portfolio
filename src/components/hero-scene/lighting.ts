@@ -1,17 +1,19 @@
 import { BufferAttribute, CanvasTexture, Color, Matrix3, Matrix4, Mesh, MeshBasicMaterial, Vector3, type Group } from 'three'
 
-export const sun = { position: [5, 6, -10], color: '#FFB871', intensity: 4.65 } as const
+export const sun = { color: '#FFB871', intensity: 4.65 } as const
 export const fill = { position: [-3, 4, 6], color: '#D3DBFF', intensity: 0.72 } as const
 export const hemisphere = ['#FFE1E5', '#88C3E4', 1.55] as const
 const sky = new Color(hemisphere[0])
 const bounce = new Color(hemisphere[1])
-const lights = [sun, fill].map(light => ({
-  direction: new Vector3(...light.position).normalize(),
-  color: new Color(light.color).multiplyScalar(light.intensity / Math.PI),
-}))
+const sunlight = new Color(sun.color).multiplyScalar(sun.intensity / Math.PI)
+const fillLight = {
+  direction: new Vector3(...fill.position).normalize(),
+  color: new Color(fill.color).multiplyScalar(fill.intensity / Math.PI),
+}
 
 // The island moves and scales as a unit. Bake in its local frame, never in camera space.
-export function bakeIsland(island: Group, ground: Mesh, height: number) {
+export function bakeIsland(island: Group, ground: Mesh, height: number, sunDirection: readonly [number, number, number]) {
+  const lights = [{ direction: new Vector3(...sunDirection).normalize(), color: sunlight }, fillLight]
   island.updateWorldMatrix(true, true)
   const inverse = island.matrixWorld.clone().invert()
   const local = new Matrix4()
@@ -28,14 +30,14 @@ export function bakeIsland(island: Group, ground: Mesh, height: number) {
   ctx.fillRect(0, 0, size, size)
   ctx.fillStyle = '#928fa9'
   ctx.setTransform(size / 10, 0, 0, size / 10, size / 2, size / 2)
-  const [sx, sy, sz] = sun.position
+  const [sx, sy, sz] = sunDirection
   island.traverse(mesh => {
     if (!(mesh instanceof Mesh)) return
     local.multiplyMatrices(inverse, mesh.matrixWorld)
     const geometry = mesh.geometry
     if (mesh.material instanceof MeshBasicMaterial) {
       const normals = geometry.getAttribute('normal')
-      const colors = new BufferAttribute(new Float32Array(normals.count * 3), 3)
+      const colors = geometry.getAttribute('color') ?? new BufferAttribute(new Float32Array(normals.count * 3), 3)
       normalMatrix.getNormalMatrix(local)
       for (let i = 0; i < normals.count; i++) {
         n.fromBufferAttribute(normals, i).applyNormalMatrix(normalMatrix)
@@ -49,6 +51,7 @@ export function bakeIsland(island: Group, ground: Mesh, height: number) {
         if (mesh === ground && geometry.attributes.position.getY(i) < 0) tint.multiplyScalar(0.44)
         colors.setXYZ(i, tint.r, tint.g, tint.b)
       }
+      colors.needsUpdate = true
       geometry.setAttribute('color', colors)
     }
     if (mesh === ground) return

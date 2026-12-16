@@ -83,7 +83,7 @@ export const seaFragment = `
 export const diveVertex = `
   varying vec3 ray;
   void main() {
-    vec2 slope = position.xy / vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    vec2 slope = (position.xy + projectionMatrix[2].xy) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
     ray = vec3(slope, -1.0) * mat3(viewMatrix);
     gl_Position = vec4(position.xy, 0.0, 1.0);
   }
@@ -91,7 +91,7 @@ export const diveVertex = `
 
 export const diveFragment = `
   varying vec3 ray;
-  uniform float time, sunX, descent, stretch;
+  uniform float time, sunX, descent;
 
   // Small rising bubbles at different distances give the descent a scale.
   float bubbles(vec2 p, float speed) {
@@ -116,7 +116,8 @@ export const diveFragment = `
     float edge = max(0.002, fwidth(below));
     if (below < -edge) discard;
 
-    float depth = max(0.0, below);
+    // The extra water below the opening frame sits behind the white About copy.
+    float depth = max(0.0, below) + 1.6 * max(0.0, -ray.y - 0.55);
     // Keep the shallows bright behind the dark hero copy until it scrolls out.
     float light = exp(-0.45 * depth - 1.25 * max(0.0, depth - 1.8));
     // Match the portfolio's midnight blue at depth.
@@ -126,9 +127,8 @@ export const diveFragment = `
     float beam = sin(34.0 * spread + 0.55 * time + sin(9.0 * spread - time));
     beam += 0.55 * sin(79.0 * spread - 0.73 * time);
     color += vec3(0.35, 0.33, 0.19) * (0.6 + 0.28 * beam) * exp(-6.0 * spread * spread - depth);
-    // Keep bubbles round as the mobile viewport opens. The nearby layer
-    // travels faster than the distant bubbles during the continued descent.
-    vec2 field = vec2(ray.x, ray.y * stretch);
+    // The nearby layer travels faster than the distant bubbles during descent.
+    vec2 field = ray.xy;
     vec2 drift = vec2(cameraPosition.x, 0.28 * cameraPosition.y - 2.1 * descent);
     float air = 0.35 * bubbles(4.0 * (drift + 2.4 * field), 0.37)
               + 0.16 * bubbles(3.0 * (drift + 6.0 * field), 0.22);

@@ -9,11 +9,9 @@ const About = () => {
           <div className="about-content">
             <div className="about-photo">
               <img
-                src={`${import.meta.env.BASE_URL}portrait.webp`}
-                srcSet={`${import.meta.env.BASE_URL}portrait-405.webp 405w, ${import.meta.env.BASE_URL}portrait.webp 810w`}
-                sizes="(max-width: 760px) 260px, (max-width: 1136px) 30vw, 340px"
-                width="810" height="900" loading="lazy" decoding="async" fetchPriority="low"
-                alt="Illustrerat porträtt av Jacob Knuts Johansson" className="about-image"
+                src={`${import.meta.env.BASE_URL}portrait.svg`}
+                width="512" height="512" loading="lazy" decoding="async" fetchPriority="low"
+                alt="Illustration av Jacob Knuts Johanssons avatar i solnedgången" className="about-image"
               />
             </div>
             <div className="about-text">

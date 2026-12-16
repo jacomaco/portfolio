@@ -92,10 +92,6 @@ const Navigation = () => {
       <ScrollProgress />
       <div className="nav-container">
         <a className="nav-home" href="#hero" onClick={scrollTo} aria-label="Jacob Knuts Johansson – till startsidan">
-          <svg width="40" height="36" viewBox="0 0 40 36" aria-hidden="true">
-            <path fill="var(--sun)" d="M5 19a15 15 0 0 1 30 0Z" />
-            <path d="M2 23q5-2 12 0t13 0t11 0M7 29q4-1.6 10 0t15 0" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-          </svg>
           Jacob Knuts Johansson
         </a>
         {/* Desktop-meny */}

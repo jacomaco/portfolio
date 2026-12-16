@@ -10,7 +10,7 @@ const Sunset = lazy(() => import('./hero-scene/Sunset'));
 function HeroBackground() {
   const progress = useRef(0);
   const layer = useRef<HTMLDivElement>(null);
-  const stretch = useRef(1);
+  const [frameHeight, setFrameHeight] = useState<number>();
   // Don't fetch Three.js for visits that start further down the page.
   const [visible, setVisible] = useState<boolean | null>(null);
   useEffect(() => {
@@ -24,22 +24,28 @@ function HeroBackground() {
 
     // Follow ScrollSmoother's visual position, not the native scroll offset.
     // Stop at the bottom of About so the next divider scrolls away with it.
-    let heroHeight = 0;
-    let aboutHeight = 0;
-    let expansion = 0;
+    let diveDistance = 0;
+    let sceneTop = 0;
+    let maxShift = 0;
     const update = (self: ScrollTrigger) => {
-      if (!heroHeight || reducedMotion.matches) return;
+      if (!diveDistance || reducedMotion.matches) return;
       const distance = self.progress * (self.end - self.start);
-      progress.current = distance / heroHeight;
-      // The short mobile canvas grows upwards once the lens is underwater.
-      const k = Math.min(1, Math.max(0, (progress.current - 0.55) / 0.42));
-      stretch.current = 1 + expansion * k * k * (3 - 2 * k);
-      scene.style.transform = `translateY(${Math.min(distance, aboutHeight)}px) scaleY(${stretch.current})`;
+      progress.current = distance / diveDistance;
+      const shift = Math.min(Math.max(0, distance - sceneTop), maxShift);
+      scene.style.transform = `translateY(${shift}px)`;
     };
     const measure = (self: ScrollTrigger) => {
-      heroHeight = hero.offsetHeight;
-      aboutHeight = about.offsetHeight;
-      expansion = heroHeight / scene.offsetHeight - 1;
+      const heroHeight = hero.offsetHeight;
+      const aboutHeight = about.offsetHeight;
+      sceneTop = scene.offsetTop;
+      // Let the sky blend clear the navbar before the wave covers the lens.
+      diveDistance = Math.max(heroHeight, sceneTop / 0.43);
+      // Preserve the opening composition below the mobile copy, but render
+      // the ocean all the way through About instead of stretching the image.
+      const opening = heroHeight - sceneTop;
+      setFrameHeight(sceneTop ? opening : undefined);
+      scene.style.maxHeight = `${opening + aboutHeight}px`;
+      maxShift = Math.max(0, aboutHeight - sceneTop);
       update(self);
     };
     const trigger = ScrollTrigger.create({
@@ -54,7 +60,6 @@ function HeroBackground() {
     const syncMotion = () => {
       scene.style.transform = '';
       progress.current = 0;
-      stretch.current = 1;
       measure(trigger);
     };
     reducedMotion.addEventListener('change', syncMotion);
@@ -70,7 +75,7 @@ function HeroBackground() {
       {visible !== null && (
         <SceneBoundary>
           <Suspense fallback={null}>
-            <Sunset heroProgress={progress} stretch={stretch} visible={visible} />
+            <Sunset heroProgress={progress} frameHeight={frameHeight} visible={visible} />
           </Suspense>
         </SceneBoundary>
       )}

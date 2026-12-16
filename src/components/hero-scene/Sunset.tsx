@@ -9,8 +9,8 @@ function subscribeDesktop(update: () => void) {
   return () => desktop.removeEventListener('change', update)
 }
 
-export default function Sunset({ heroProgress, stretch, visible = true }: {
-  stretch?: RefObject<number>
+export default function Sunset({ heroProgress, frameHeight, visible = true }: {
+  frameHeight?: number
   heroProgress?: RefObject<number>
   visible?: boolean
 }) {
@@ -44,7 +44,7 @@ export default function Sunset({ heroProgress, stretch, visible = true }: {
   const canvas = (
       <Canvas
         role="img"
-        aria-label="Tropisk solnedgång över havet. En person vilar i en solstol under en palm på en sandö. En mås står på en livboj."
+        aria-label="Tropisk solnedgång över havet. Jacob programmerar på en laptop i en solstol under en palm. En mås står på en livboj och en segelbåt syns vid horisonten."
         fallback={heroProgress ? null : <div>Förhandsvisningen kräver WebGL 2.</div>}
         frameloop="demand"
         resize={{ offsetSize: true }}
@@ -54,7 +54,7 @@ export default function Sunset({ heroProgress, stretch, visible = true }: {
       >
         <BlockoutScene
           playing={playing && visible}
-          stretch={stretch}
+          frameHeight={frameHeight}
           progress={heroProgress && !playing ? null : heroProgress ?? progress}
           frame={heroProgress && wide ? 0.76 : 1}
         />

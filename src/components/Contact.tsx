@@ -11,7 +11,7 @@ const Contact = () => {
             <p>Jag är alltid öppen för nya möjligheter och samarbeten.</p>
             <a className="surface-link" href="#hero" onClick={scrollToSection}>
               <svg width="44" height="36" viewBox="0 0 44 36" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M9 22a13 13 0 0 1 26 0" fill="#ffb562" />
+                <path d="M9 22a13 13 0 0 1 26 0" fill="var(--sun)" />
                 <path d="M1 23q7-4 14 0t14 0 14 0M6 30q6-3 12 0t12 0 8 0M22 18V7m-5 5 5-5 5 5" />
               </svg>
               Tillbaka till ytan
