@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, useLoader } from '@react-three/fiber'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import BlockoutScene from './BlockoutScene'
+import { configureLoader, modelUrl } from './models'
+import { createRenderer } from './renderer'
+
+// Fetch the models while the renderer starts, not after it.
+useLoader.preload(GLTFLoader, modelUrl, configureLoader)
 
 const motion = matchMedia('(prefers-reduced-motion: no-preference)')
 const desktop = matchMedia('(width > 1024px)')
@@ -45,7 +51,9 @@ export default function Sunset({ heroProgress, frameHeight, visible = true }: {
       <Canvas
         role="img"
         aria-label="Tropisk solnedgång över havet. Jacob programmerar på en laptop i en solstol under en palm. En mås står på en livboj och en segelbåt syns vid horisonten."
-        fallback={heroProgress ? null : <div>Förhandsvisningen kräver WebGL 2.</div>}
+        fallback={heroProgress ? null : <div>Förhandsvisningen kräver WebGPU eller WebGL 2.</div>}
+        gl={createRenderer}
+        shadows="percentage"
         frameloop="demand"
         resize={{ offsetSize: true }}
         flat

@@ -1,13 +1,21 @@
-import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
-import { diveFragment, diveVertex, seaFragment, seaVertex, shoreFragment, shoreVertex } from './sea'
-import { BufferGeometry, Color, Float32BufferAttribute, Group, MathUtils, PerspectiveCamera, Vector3, type Mesh, type Object3D, type PlaneGeometry, type ShaderMaterial } from 'three'
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { useFrame, useLoader, useThree } from '@react-three/fiber'
+import { Color, Group, HalfFloatType, LinearMipmapLinearFilter, MathUtils, PerspectiveCamera, Quaternion, RenderTarget, Vector3, type DirectionalLight, type Mesh } from 'three'
+import type { WebGPURenderer } from 'three/webgpu'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { getComposition, palette } from './composition'
 import { fill, hemisphere, sun } from './lighting'
-import { BuoyGroup, IslandGroup, shoreBand, shoreDepth } from './BlockoutSubjects'
+import { configureLoader, getRig, modelUrl, sunDirection } from './models'
+import { createSea } from './sea'
+import { shoreBand, shoreDepth } from './shoreline'
 
 const skyStops = [palette.sky, '#9C508E', '#EA716B', '#FFA25D', palette.horizon].map(hex => new Color(hex))
 const sunlight = new Color('#FFE99C')
+// Clip space to a texture whose first row is at the top.
+const toTexture = new Vector3(0.5, -0.5, 0.5)
+const sideways = new Vector3(1, 0, 0)
+const forwards = new Vector3(0, 0, 1)
+const turn = new Quaternion()
 const columns = 96
 const rows = 48
 
@@ -37,54 +45,6 @@ function skyGradient(width: number, height: number, x: number, y: number, radius
   return colors
 }
 
-function boatGeometry() {
-  const positions: number[] = []
-  const colors: number[] = []
-  const indices: number[] = []
-  const haze = new Color(palette.horizon)
-  const tint = new Color()
-  // Convex panels, from the rigging at the back to the hull in front.
-  function panel(color: string, z: number, ...points: [number, number][]) {
-    tint.set(color).lerp(haze, 0.17)
-    const first = positions.length / 3
-    for (const [x, y] of points) {
-      positions.push(x, y, z)
-      colors.push(tint.r, tint.g, tint.b)
-    }
-    for (let i = 2; i < points.length; i++) indices.push(first, first + i - 1, first + i)
-  }
-
-  const wood = '#563d54'
-  panel(wood, 0, [0.14, 0.4], [0.29, 0.4], [0.29, 5.52], [0.14, 5.52])
-  panel(wood, 0, [-2.84, 0.6], [-2.75, 0.6], [0.2, 5.12])
-  panel(palette.red, 0.04, [0.2, 5.04], [0.2, 5.54], [-1.04, 5.31])
-  panel('#fff8e4', 0.04, [-2.52, 1.12], [0.02, 1.12], [0.02, 4.93], [-1.58, 2.76])
-  panel('#e3b794', 0.08, [-2.52, 1.12], [-1.92, 1.12], [0.02, 4.93], [-1.58, 2.76])
-  panel('#fff3d6', 0.04, [0.43, 1.06], [2.67, 0.88], [1.71, 2.77], [0.43, 4.41])
-  panel('#eaa077', 0.08, [0.43, 1.06], [2.67, 0.88], [2.49, 1.24], [0.43, 1.4])
-  panel(wood, 0.08, [-2.57, 1], [0.22, 1], [0.22, 1.12], [-2.57, 1.12])
-  panel(palette.cream, 0.12, [-1.64, 0.51], [1.3, 0.51], [0.74, 0.93], [-1.31, 0.93])
-  for (const x of [-1.14, -0.5, 0.14]) {
-    panel(wood, 0.16, [x, 0.61], [x + 0.43, 0.61], [x + 0.43, 0.82], [x, 0.82])
-  }
-  panel(wood, 0.2, [-2.27, -0.35], [1.86, -0.35], [3, 0.68], [-3, 0.56])
-  panel('#da7254', 0.24, [-2.81, 0.32], [2.7, 0.41], [3, 0.68], [-3, 0.56])
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
-  return geometry
-}
-const boat = boatGeometry()
-
-function Sailboat() {
-  return (
-    <mesh geometry={boat}>
-      <meshBasicMaterial vertexColors />
-    </mesh>
-  )
-}
-
 function dampPointer(current: number, target: number, dt: number) {
   if (current === target) return target
   const next = MathUtils.damp(current, target, 8, dt)
@@ -109,18 +69,28 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
     const scale = -320 / z
     return skyGradient(sky.width, sky.height, x * scale, y * scale, sun.radius * scale, !!frameHeight)
   }, [view, frameHeight])
+  const { scene: models } = useLoader(GLTFLoader, modelUrl, configureLoader)
+  const rig = useMemo(() => getRig(models), [models])
   const above = useRef<Group>(null)
-  const dive = useRef<Mesh<PlaneGeometry, ShaderMaterial>>(null)
+  const dive = useRef<Mesh>(null)
   const backdrop = useRef<Group>(null)
+  const float = useRef<Group>(null)
+  const sunlight = useRef<DirectionalLight>(null)
   const travel = useRef(progress?.current ?? 0)
-  const uniforms = useMemo(() => ({
-    time: { value: 0 }, sunX: { value: 0 }, water: { value: new Color(palette.water) },
-    buoy: { value: new Vector3() }, island: { value: new Vector3() },
-    descent: { value: 0 },
+  const frameCount = useRef(0)
+  const water = useRef<Mesh>(null)
+  const shore = useRef<Mesh>(null)
+  const mirrorCamera = useMemo(() => new PerspectiveCamera(), [])
+  const mirror = useMemo(() => new RenderTarget(1, 1, {
+    type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter,
   }), [])
-  const sea = useRef<ShaderMaterial>(null)
-  const surf = useRef<ShaderMaterial>(null)
-  const moving = useRef<(Object3D | undefined)[]>([])
+  useEffect(() => () => mirror.dispose(), [mirror])
+  const sea = useMemo(() => createSea(skyStops, mirror.texture), [mirror])
+  useEffect(() => () => {
+    sea.water.dispose()
+    sea.dive.dispose()
+    sea.surf.dispose()
+  }, [sea])
 
   const pointer = useRef({
     area: null as HTMLElement | null,
@@ -156,7 +126,7 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
   }, [canvas, playing])
 
   useFrame((_, delta) => {
-    if (!view || !backdrop.current || !sea.current || !above.current || !dive.current) return
+    if (!view || !backdrop.current || !float.current || !above.current || !dive.current || !sunlight.current) return
     const dt = Math.min(delta, 0.08)
     let x = 0, y = 0
     if (!progress) travel.current = 0
@@ -195,36 +165,60 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
     above.current.visible = camera.position.y > -1
     dive.current.visible = camera.position.y < 1 + 1.55 * (size.height / opening - 1)
     if (dive.current.visible) {
-      dive.current.material.uniforms.descent.value = Math.max(0, travel.current - 0.55)
+      sea.uniforms.descent.value = Math.max(0, travel.current - 0.55)
     }
     // A distant sky follows translation only, never the camera's rotation.
     backdrop.current.position.copy(camera.position)
     if (!playing) return
-    const t = sea.current.uniforms.time.value += dt
+    const t = sea.uniforms.time.value += dt
     invalidate()
     if (!above.current.visible) return
-    const [float, crown, gull, grass, gullHead] = moving.current
-    const sway = 0.025 * Math.sin(t * 2.4)
-    if (float && crown && gull) {
-      float.position.y = view.buoy.scale * 0.06 * Math.sin(t * 1.48)
-      float.rotation.set(0.035 * Math.sin(t * 1.12), 0.04 * Math.sin(t * 0.6), 0.055 * Math.cos(t * 1.48))
-      for (let i = 0; i < crown.children.length; i++) {
-        crown.children[i].rotation.x = 0.055 * Math.sin(t * 1.36 + i * 0.7) + sway
-      }
-      gull.rotation.y = 0.26 * Math.sin(t * 0.85)
-      gull.rotation.z = 0.12 * Math.max(0, Math.sin(t * 1.1)) ** 8
-    }
-    if (gullHead) {
-      const phase = t % 15
-      const turn = MathUtils.smoothstep(phase, 6, 6.85) * (1 - MathUtils.smoothstep(phase, 8.15, 9))
-      gullHead.rotation.y = 2.45 * turn
-      gullHead.rotation.z = turn * (0.23 + 0.07 * Math.cos((phase - 6.85) * 4 * Math.PI / 1.3))
-    }
-    if (grass) {
-      for (let i = 0; i < grass.children.length; i++) {
-        grass.children[i].rotation.z = 2 * sway + 0.065 * Math.sin(t * 1.36 + i * 0.7)
-      }
-    }
+    // The palm sways slowly, so its shadow can skip every other frame.
+    const { shadow } = sunlight.current
+    shadow.needsUpdate = frameCount.current++ % 2 === 0
+    float.current.position.y = view.buoy.scale * 0.06 * Math.sin(t * 1.48)
+    float.current.rotation.set(0.035 * Math.sin(t * 1.12), 0.04 * Math.sin(t * 0.6), 0.055 * Math.cos(t * 1.48))
+    const gust = 0.6 + 0.4 * Math.sin(t * 0.31)
+    rig.fronds.forEach(({ node, rest }, i) => {
+      node.quaternion.copy(rest)
+        .multiply(turn.setFromAxisAngle(sideways, gust * 0.075 * Math.sin(t * 1.36 + i * 1.7)))
+        .multiply(turn.setFromAxisAngle(forwards, gust * 0.04 * Math.sin(t * 1.1 + i * 0.9)))
+    })
+    rig.tufts.forEach(({ node, rest }, i) => {
+      node.quaternion.copy(rest).premultiply(turn.setFromAxisAngle(forwards, gust * 0.1 * Math.sin(t * 1.9 + i * 0.7) - 0.03))
+    })
+    // Type in bursts, with a pause to think and a glance along the line of code.
+    const typing = MathUtils.smoothstep(Math.sin(t * 0.55) + 0.5 * Math.sin(t * 1.3), -0.7, -0.3)
+    rig.hands.forEach(({ node, rest }, i) => {
+      const tap = Math.max(0, Math.sin(t * (13.1 + 1.7 * i) + i * 2)) * (0.6 + 0.4 * Math.sin(t * 3.7 + i))
+      node.quaternion.copy(rest).multiply(turn.setFromAxisAngle(sideways, typing * 0.11 * tap - 0.02))
+    })
+    const { head, gull, gullHead } = rig
+    head.node.rotation.set(0.05 * Math.sin(t * 0.7) - 0.03 * typing, 0.09 * Math.sin(t * 0.43), 0.03 * Math.sin(t * 0.37))
+    gull.node.rotation.set(0, 0.26 * Math.sin(t * 0.85), 0.12 * Math.max(0, Math.sin(t * 1.1)) ** 8)
+    const phase = t % 15
+    const glance = MathUtils.smoothstep(phase, 6, 6.85) * (1 - MathUtils.smoothstep(phase, 8.15, 9))
+    gullHead.node.rotation.set(0, 2.45 * glance, glance * (0.23 + 0.07 * Math.cos((phase - 6.85) * 4 * Math.PI / 1.3)), 'YXZ')
+  })
+
+  // Draw the subjects from below the waterline for the sea to reflect. The sky is
+  // left out, since the water shader evaluates the same gradient analytically.
+  useFrame(({ gl, scene }) => {
+    const renderer = gl as unknown as WebGPURenderer
+    const hidden = [water.current, shore.current, dive.current, backdrop.current]
+    if (!view || camera.position.y <= 0) return
+    mirrorCamera.position.copy(camera.position).setY(-camera.position.y)
+    mirrorCamera.rotation.set(-camera.rotation.x, camera.rotation.y, 0, 'YXZ')
+    mirrorCamera.updateMatrixWorld()
+    sea.uniforms.mirrorMatrix.value.makeTranslation(0.5, 0.5, 0.5).scale(toTexture)
+      .multiply(mirrorCamera.projectionMatrix).multiply(mirrorCamera.matrixWorldInverse)
+    const shown = hidden.map(object => object?.visible)
+    for (const object of hidden) if (object) object.visible = false
+    const target = renderer.getRenderTarget()
+    renderer.setRenderTarget(mirror)
+    renderer.render(scene, mirrorCamera)
+    renderer.setRenderTarget(target)
+    hidden.forEach((object, i) => { if (object) object.visible = shown[i]! })
   })
 
   useLayoutEffect(() => {
@@ -233,33 +227,53 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
     // Extend only the lower edge of the frustum, keeping the island and
     // horizon at their original size while the water fills the viewport.
     camera.setViewOffset(size.width, opening, 0, 0, size.width, size.height)
+    mirrorCamera.fov = view.camera.fov
+    mirrorCamera.aspect = aspect
+    mirrorCamera.near = 0.1
+    mirrorCamera.far = 500
+    mirrorCamera.updateProjectionMatrix()
+    const width = Math.min(1024, Math.round(size.width * 0.75))
+    mirror.setSize(width, Math.max(1, Math.round(width / aspect)))
     invalidate()
-  }, [camera, invalidate, opening, size.width, size.height, view])
+  }, [aspect, camera, invalidate, mirror, mirrorCamera, opening, size.width, size.height, view])
 
   useLayoutEffect(() => {
-    if (!view || !above.current || !sea.current || !surf.current || !dive.current) return
-    // Fiber copies uniforms on mount. Share the clock and sun across the waterline.
-    surf.current.uniforms.time = sea.current.uniforms.time
-    dive.current.material.uniforms.time = sea.current.uniforms.time
-    dive.current.material.uniforms.sunX = sea.current.uniforms.sunX
+    if (!view || !sunlight.current) return
+    const { uniforms } = sea
     const [x, y, z] = view.sun.position
     const { pitch } = view.camera
-    sea.current.uniforms.sunX.value = x / -(z * Math.cos(pitch) + y * Math.sin(pitch))
-    const { position, scale } = view.buoy
-    sea.current.uniforms.buoy.value.set(position[0], position[2], 1 / scale)
-    const { island } = view
-    sea.current.uniforms.island.value.set(island.position[0], island.position[2], 1 / island.scale)
-    moving.current = ['float', 'crown', 'gull', 'grass', 'gullHead'].map(name => above.current?.getObjectByName(name))
+    const sunDepth = -(z * Math.cos(pitch) + y * Math.sin(pitch))
+    uniforms.sunX.value = x / sunDepth
+    uniforms.sunY.value = (y * Math.cos(pitch) - z * Math.sin(pitch)) / sunDepth
+    uniforms.sunRadius.value = view.sun.radius / sunDepth
+    // Slope to sky elevation, in the pitched frame the gradient is painted in.
+    const skySlope = (frameHeight ? 0.28 : 1) / Math.tan(MathUtils.degToRad(view.camera.fov / 2))
+    uniforms.skyScale.value.set(skySlope, -pitch * skySlope)
+    const { island, buoy } = view
+    uniforms.buoy.value.set(buoy.position[0], buoy.position[2], 1 / buoy.scale)
+    uniforms.island.value.set(island.position[0], island.position[2], 1 / island.scale)
+
+    // Fit the shadow map around the island and the buoy, whatever their layout.
+    const light = sunlight.current
+    const left = island.position[0] - 3.8 * island.scale
+    const right = Math.max(island.position[0] + 4.2 * island.scale, buoy.position[0] + 1.7 * buoy.scale)
+    const reach = (right - left) / 2 + 0.6
+    sunDirection.value.set(...view.sun.direction).normalize()
+    light.target.position.set((left + right) / 2, 1.6 * island.scale, 0)
+    light.position.copy(light.target.position).addScaledVector(sunDirection.value, 24)
+    light.target.updateMatrixWorld()
+    Object.assign(light.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 8, far: 40 })
+    light.shadow.camera.updateProjectionMatrix()
+    light.shadow.autoUpdate = false
+    light.shadow.needsUpdate = true
     invalidate()
-  }, [view, invalidate])
+  }, [view, frameHeight, invalidate, sea])
 
   if (!view || !skyColors) return null
   return (
     <>
-      <mesh ref={dive} frustumCulled={false} renderOrder={1}>
+      <mesh ref={dive} material={sea.dive} frustumCulled={false} renderOrder={1}>
         <planeGeometry args={[2, 2]} />
-        <shaderMaterial transparent depthTest={false} depthWrite={false}
-          uniforms={uniforms} vertexShader={diveVertex} fragmentShader={diveFragment} />
       </mesh>
       <group ref={above}>
         <group ref={backdrop} rotation-x={view.camera.pitch}>
@@ -275,28 +289,26 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
           </mesh>
         </group>
         <group {...view.boat}>
-          <Sailboat />
+          <primitive object={rig.boat} />
         </group>
-        <mesh frustumCulled={false}>
-          <planeGeometry args={[1, 1, size.width < 768 ? 48 : 80, 128]} />
-          <shaderMaterial ref={sea} uniforms={uniforms} vertexShader={seaVertex} fragmentShader={seaFragment} />
+        <mesh ref={water} material={sea.water} frustumCulled={false}>
+          <planeGeometry args={[1, 1, size.width < 768 ? 64 : 128, 176]} />
         </mesh>
-        <mesh {...view.island}>
+        <mesh ref={shore} material={sea.surf} {...view.island}>
           <bufferGeometry>
             <bufferAttribute attach="attributes-position" args={[shoreBand, 3]} />
             <bufferAttribute attach="attributes-depth" args={[shoreDepth, 1]} />
           </bufferGeometry>
-          <shaderMaterial transparent depthWrite={false} polygonOffset polygonOffsetFactor={-1}
-            ref={surf} vertexShader={shoreVertex} fragmentShader={shoreFragment} />
         </mesh>
         <hemisphereLight args={hemisphere} />
         <directionalLight {...fill} />
-        <directionalLight {...sun} position={view.sun.direction} />
+        <directionalLight ref={sunlight} {...sun} castShadow shadow-radius={2.5}
+          shadow-mapSize={size.width < 768 ? 1024 : 2048} shadow-bias={-0.0006} shadow-normalBias={0.03} />
         <group {...view.island}>
-          <IslandGroup sunDirection={view.sun.direction} />
+          <primitive object={rig.island} />
         </group>
-        <group name="float" {...view.buoy}>
-          <BuoyGroup />
+        <group ref={float} {...view.buoy}>
+          <primitive object={rig.buoy} />
         </group>
       </group>
     </>

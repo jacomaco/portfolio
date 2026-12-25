@@ -5,7 +5,7 @@ import SceneBoundary from './SceneBoundary'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <SceneBoundary fallback={<div>Förhandsvisningen kräver WebGL 2.</div>}>
+    <SceneBoundary fallback={<div>Förhandsvisningen kräver WebGPU eller WebGL 2.</div>}>
       <Sunset />
     </SceneBoundary>
   </StrictMode>,
