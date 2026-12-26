@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { Color, Group, HalfFloatType, LinearMipmapLinearFilter, MathUtils, PerspectiveCamera, Quaternion, RenderTarget, Vector3, type DirectionalLight, type Mesh } from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
@@ -8,6 +8,7 @@ import { fill, hemisphere, sun } from './lighting'
 import { configureLoader, getRig, modelUrl, sunDirection } from './models'
 import { createSea } from './sea'
 import { shoreBand, shoreDepth } from './shoreline'
+import { reefUrl, refractSun } from './underwater'
 
 const skyStops = [palette.sky, '#9C508E', '#EA716B', '#FFA25D', palette.horizon].map(hex => new Color(hex))
 const sunlight = new Color('#FFE99C')
@@ -51,7 +52,25 @@ function dampPointer(current: number, target: number, dt: number) {
   return Math.abs(next - target) < 0.0001 ? target : next
 }
 
-export default function BlockoutScene({ playing, progress, frame, frameHeight }: {
+// Loads on its own, so the first view never waits for what lies below it.
+function Reef({ underwater, island }: {
+  underwater: ReturnType<typeof createSea>['underwater']
+  island: ReturnType<typeof getComposition>['island']
+}) {
+  const { scene } = useLoader(GLTFLoader, reefUrl, configureLoader)
+  const invalidate = useThree(state => state.invalidate)
+  useLayoutEffect(() => {
+    // The slope below the beach moves and scales with the island.
+    const flank = underwater.dress(scene)
+    flank.position.set(...island.position)
+    flank.scale.setScalar(island.scale)
+    invalidate()
+  }, [scene, underwater, island, invalidate])
+  return <primitive object={scene} />
+}
+
+export default function BlockoutScene({ playing, progress, frame, frameHeight, onSubmerge }: {
+  onSubmerge?: (amount: number) => void
   frameHeight?: number
   playing: boolean; progress: RefObject<number> | null; frame: number
 }) {
@@ -72,7 +91,8 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
   const { scene: models } = useLoader(GLTFLoader, modelUrl, configureLoader)
   const rig = useMemo(() => getRig(models), [models])
   const above = useRef<Group>(null)
-  const dive = useRef<Mesh>(null)
+  const dive = useRef<Group>(null)
+  const reef = useRef<Group>(null)
   const backdrop = useRef<Group>(null)
   const float = useRef<Group>(null)
   const sunlight = useRef<DirectionalLight>(null)
@@ -88,7 +108,7 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
   const sea = useMemo(() => createSea(skyStops, mirror.texture), [mirror])
   useEffect(() => () => {
     sea.water.dispose()
-    sea.dive.dispose()
+    sea.underwater.dispose()
     sea.surf.dispose()
   }, [sea])
 
@@ -161,12 +181,18 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
     const translation = depth * 0.9
     camera.rotation.set(view.camera.pitch - 0.045 * p - tilt * 0.1, yaw * 0.1, 0, 'YXZ')
     camera.position.set(-translation * yaw, height - translation * tilt, depth)
+    // 0 until the lens goes under, then easing out to 1 near the end of the dive.
+    // It follows the scroll alone, so the pointer never nudges the copy.
+    const rise = progress ? MathUtils.clamp((travel.current - 0.4) / 0.32, 0, 1) : 1
+    onSubmerge?.(1 - (1 - rise) ** 2)
     // Only draw both sides while a wave can intersect the camera's field of view.
     above.current.visible = camera.position.y > -1
     dive.current.visible = camera.position.y < 1 + 1.55 * (size.height / opening - 1)
     if (dive.current.visible) {
-      sea.uniforms.descent.value = Math.max(0, travel.current - 0.55)
+      sea.underwater.descent.value = Math.max(0, travel.current - 0.55)
     }
+    // The reef sits below every line of sight that still crosses the waterline.
+    if (reef.current) reef.current.visible = camera.position.y < -0.05
     // A distant sky follows translation only, never the camera's rotation.
     backdrop.current.position.copy(camera.position)
     if (!playing) return
@@ -245,6 +271,7 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
     const sunDepth = -(z * Math.cos(pitch) + y * Math.sin(pitch))
     uniforms.sunX.value = x / sunDepth
     uniforms.sunY.value = (y * Math.cos(pitch) - z * Math.sin(pitch)) / sunDepth
+    refractSun(sea.underwater.sunBelow.value, uniforms.sunX.value, uniforms.sunY.value)
     uniforms.sunRadius.value = view.sun.radius / sunDepth
     // Slope to sky elevation, in the pitched frame the gradient is painted in.
     const skySlope = (frameHeight ? 0.28 : 1) / Math.tan(MathUtils.degToRad(view.camera.fov / 2))
@@ -272,9 +299,19 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight }:
   if (!view || !skyColors) return null
   return (
     <>
-      <mesh ref={dive} material={sea.dive} frustumCulled={false} renderOrder={1}>
-        <planeGeometry args={[2, 2]} />
-      </mesh>
+      <group ref={dive}>
+        <mesh material={sea.underwater.backdrop} frustumCulled={false} renderOrder={1}>
+          <planeGeometry args={[2, 2]} />
+        </mesh>
+        <group ref={reef} visible={false}>
+          <Suspense fallback={null}>
+            <Reef underwater={sea.underwater} island={view.island} />
+          </Suspense>
+        </group>
+        <mesh material={sea.underwater.veil} frustumCulled={false} renderOrder={3}>
+          <planeGeometry args={[2, 2]} />
+        </mesh>
+      </group>
       <group ref={above}>
         <group ref={backdrop} rotation-x={view.camera.pitch}>
           <mesh position={[0, view.sky.height * (skyHeight + 2 * skyBottom) / 4, -320]} scale={[view.sky.width * skyWidth, view.sky.height * skyHeight / 2, 1]}>

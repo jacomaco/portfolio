@@ -7,12 +7,23 @@ const words: string[] = ['Fullstack Developer', 'MERN-specialist', 'Kreativ Prob
 
 const Sunset = lazy(() => import('./hero-scene/Sunset'));
 
+// The About copy glides up once the view is under water. It stays in place if the
+// scene never runs.
+let submerged = '';
+function showAbout(amount: number) {
+  const value = amount.toFixed(4);
+  if (value === submerged) return;
+  submerged = value;
+  document.getElementById('about')?.style.setProperty('--submerged', value);
+}
+
 function HeroBackground() {
   const progress = useRef(0);
   const layer = useRef<HTMLDivElement>(null);
   const [frameHeight, setFrameHeight] = useState<number>();
   // Don't fetch Three.js for visits that start further down the page.
   const [visible, setVisible] = useState<boolean | null>(null);
+  useEffect(() => () => showAbout(1), []);
   useEffect(() => {
     const hero = document.getElementById('hero')!;
     const observer = new IntersectionObserver(([entry]) => {
@@ -75,7 +86,7 @@ function HeroBackground() {
       {visible !== null && (
         <SceneBoundary>
           <Suspense fallback={null}>
-            <Sunset heroProgress={progress} frameHeight={frameHeight} visible={visible} />
+            <Sunset heroProgress={progress} frameHeight={frameHeight} visible={visible} onSubmerge={showAbout} />
           </Suspense>
         </SceneBoundary>
       )}

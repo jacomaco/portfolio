@@ -6,31 +6,9 @@ import { ScrollSmoother } from 'gsap/ScrollSmoother';
 gsap.registerPlugin(ScrollTrigger, ScrollSmoother);
 
 const NAV_OFFSET = 80;
-// Hur nära en sektionsstart scrollen måste vara (andel av viewporten)
-// för att den ska snappa. Sätt till Infinity för att alltid snappa.
-const SNAP_THRESHOLD = 0.25;
 
-const getSections = () =>
-  Array.from(document.querySelectorAll<HTMLElement>('main > section[id]'));
-
-// Both menu clicks and snapping use layout coordinates, not the animated transform.
+// Use layout coordinates, not the animated transform.
 const sectionTop = (section: HTMLElement) => Math.max(0, section.offsetTop - NAV_OFFSET);
-
-const snapToNearestSection = (smoother: ScrollSmoother) => {
-  const max = ScrollTrigger.maxScroll(window);
-  const points = getSections().map(section => Math.min(max, sectionTop(section)));
-  if (!points.length) return;
-
-  const current = smoother.scrollTop();
-  const closest = points.reduce((prev, point) =>
-    Math.abs(point - current) < Math.abs(prev - current) ? point : prev
-  );
-  const distance = Math.abs(closest - current);
-
-  if (distance > 1 && distance <= window.innerHeight * SNAP_THRESHOLD) {
-    smoother.scrollTo(closest, true);
-  }
-};
 
 const SmoothScroll = ({ children }: { children: ReactNode }) => {
   useLayoutEffect(() => {
@@ -48,8 +26,6 @@ const SmoothScroll = ({ children }: { children: ReactNode }) => {
       // vågkanter och sektionsgränser att skälva (subpixel-resampling).
       // Finns i ScrollSmoother men saknas i typdefinitionerna.
       wholePixels: true,
-      // A slow swipe can trigger onStop between touch moves and snap back mid-gesture.
-      onStop: reduced.matches || ScrollTrigger.isTouch === 1 ? undefined : snapToNearestSection,
     } as ScrollSmoother.Vars);
 
     let smoother = createSmoother();

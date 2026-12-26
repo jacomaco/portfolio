@@ -15,7 +15,8 @@ function subscribeDesktop(update: () => void) {
   return () => desktop.removeEventListener('change', update)
 }
 
-export default function Sunset({ heroProgress, frameHeight, visible = true }: {
+export default function Sunset({ heroProgress, frameHeight, visible = true, onSubmerge }: {
+  onSubmerge?: (amount: number) => void
   frameHeight?: number
   heroProgress?: RefObject<number>
   visible?: boolean
@@ -63,6 +64,7 @@ export default function Sunset({ heroProgress, frameHeight, visible = true }: {
         <BlockoutScene
           playing={playing && visible}
           frameHeight={frameHeight}
+          onSubmerge={onSubmerge}
           progress={heroProgress && !playing ? null : heroProgress ?? progress}
           frame={heroProgress && wide ? 0.76 : 1}
         />

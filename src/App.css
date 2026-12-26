@@ -450,6 +450,12 @@ body {
   color: #17182f;
 }
 
+/* Waits below the screen while the island is in view, then glides up into place.
+   The hero scene sets --submerged: 0 above the surface, 1 below it. */
+.about-content {
+  translate: 0 calc((1 - var(--submerged, 1)) * 60vh);
+}
+
 .about-content, #contact .container {
   display: grid;
   grid-template-columns: 34% 1fr;
@@ -459,6 +465,7 @@ body {
 
 #about {
   position: relative;
+  overflow: clip;
   color: #f5fbff;
   padding-bottom: clamp(5rem, 10vw, 8rem);
 }
@@ -485,6 +492,11 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.about-text {
+  /* Keeps the copy calm where the reef and the light move behind it. */
+  text-shadow: 0 0 14px #04263fb3, 0 1px 3px #04263f80;
 }
 
 .about-text .section-title, .contact-intro .section-title {
