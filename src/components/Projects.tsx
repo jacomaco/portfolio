@@ -94,7 +94,7 @@ const projects: Project[] = [
 ];
 
 const ProjectCard = ({ project }: ProjectCardProps) => (
-  <article className="project-card">
+  <article className="project-card panel" data-rest>
     <div>
       <img className="project-art" src={project.illustration} width="420" height="300" alt="" loading="lazy" />
       <details onToggle={() => ScrollTrigger.refresh(true)}>
@@ -153,10 +153,11 @@ const ProjectCard = ({ project }: ProjectCardProps) => (
 
 const Projects = () => {
   return (
-    <section id="projects" className="section bg-hero">
+    <section id="projects" className="section place place-right">
       <FadeInSection>
         <div className="container">
           <h2 className="section-title" tabIndex={-1}>Projekt</h2>
+          <p className="section-lead">Fyra fynd på havets botten.</p>
           <div className="projects-grid">
             {projects.map((project, index) => (
               <ProjectCard key={index} project={project} />

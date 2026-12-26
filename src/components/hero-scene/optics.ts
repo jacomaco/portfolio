@@ -1,5 +1,5 @@
 import type { Node } from 'three/webgpu'
-import { abs, cameraProjectionMatrix, cos, dot, exp, float, floor, Fn, fract, If, mix, sin, smoothstep, vec2, vec3 } from 'three/tsl'
+import { abs, cameraProjectionMatrix, cameraViewMatrix, cos, dot, exp, float, floor, Fn, fract, If, mix, positionGeometry, sin, smoothstep, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
 
 export type Float = Node<'float'>
 export type Vec2 = Node<'vec2'>
@@ -8,6 +8,21 @@ export type Vec3 = Node<'vec3'>
 // The type definitions leave out indexing on matrix uniforms.
 export const projectionColumn = (index: number) =>
   (cameraProjectionMatrix as unknown as { element(index: number): Node<'vec4'> }).element(index)
+
+const viewColumn = (index: number) => (cameraViewMatrix as unknown as { element(index: number): Node<'vec4'> }).element(index).xyz
+
+// A full-screen layer that knows which way every pixel looks.
+export function lensVertex(name: string, depth = 0) {
+  const viewRay = varyingProperty('vec3', name)
+  const vertex = Fn(() => {
+    const slope = positionGeometry.xy.add(projectionColumn(2).xy).div(vec2(projectionColumn(0).x, projectionColumn(1).y))
+    // The rotation part of the view matrix, transposed, turns eye space to world space.
+    const eye = vec3(slope, -1)
+    viewRay.assign(vec3(dot(viewColumn(0), eye), dot(viewColumn(1), eye), dot(viewColumn(2), eye)))
+    return vec4(positionGeometry.xy, depth, 1)
+  })()
+  return { vertex, viewRay }
+}
 
 const hash = Fn(([p]: [Vec2]) => {
   const q = fract(vec3(p.x, p.y, p.x).mul(0.1031)).toVar()

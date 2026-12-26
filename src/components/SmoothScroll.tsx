@@ -49,6 +49,17 @@ const SmoothScroll = ({ children }: { children: ReactNode }) => {
   );
 };
 
+const fadeTo = async (smoother: ScrollSmoother, top: number) => {
+  const layers = document.querySelectorAll('.world, #smooth-wrapper');
+  const out = [...layers].map(layer => layer.animate({ opacity: [1, 0] }, { duration: 200, easing: 'ease-in', fill: 'forwards' }));
+  await Promise.allSettled(out.map(animation => animation.finished));
+  smoother.scrollTo(top, false);
+  layers.forEach((layer, i) => {
+    out[i].cancel();
+    layer.animate({ opacity: [0, 1] }, { duration: 420, easing: 'ease-out' });
+  });
+};
+
 export const scrollToSection = (event: MouseEvent<HTMLAnchorElement>) => {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
 
@@ -61,7 +72,10 @@ export const scrollToSection = (event: MouseEvent<HTMLAnchorElement>) => {
   const smoother = ScrollSmoother.get();
   const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (smoother) {
-    smoother.scrollTo(sectionTop(target), animate);
+    const top = sectionTop(target);
+    // Rushing past every place on the way would only be a blur. Fade over instead.
+    if (animate && Math.abs(top - smoother.scrollTop()) > 2.6 * window.innerHeight) fadeTo(smoother, top);
+    else smoother.scrollTo(top, animate);
     return;
   }
 

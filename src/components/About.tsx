@@ -1,5 +1,4 @@
 import FadeInSection from './FadeInSection';
-import WaveDivider from './WaveDivider';
 
 const About = () => {
   return (
@@ -30,7 +29,6 @@ const About = () => {
           </div>
         </div>
       </FadeInSection>
-      <WaveDivider upperColor="var(--color-bg-light)" lowerColor="transparent" flip />
     </section>
   );
 };

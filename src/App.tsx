@@ -7,8 +7,8 @@ import Skills from './components/Skills';
 import Projects from './components/Projects';
 // import Personal from './components/Personal';
 import Contact from './components/Contact';
-import WaveDivider from './components/WaveDivider';
 import SmoothScroll from './components/SmoothScroll';
+import World from './components/World';
 import './App.css';
 
 function App() {
@@ -20,21 +20,18 @@ function App() {
           <Hero />
           <About />
           <Experience />
-          <WaveDivider upperColor="var(--color-bg-light)" lowerColor="var(--color-hero-start)" />
           <Education />
-          <WaveDivider upperColor="var(--color-bg-light)" lowerColor="var(--color-hero-start)" flip={true} />
           <Skills />
-          <WaveDivider upperColor="var(--color-bg-light)" lowerColor="var(--color-hero-start)" />
           {/* <Personal /> */}
           <Projects />
-          <WaveDivider upperColor="var(--color-hero-start)" lowerColor="var(--color-coral-start)" />
           <Contact />
-          <WaveDivider upperColor="var(--color-coral-start)" lowerColor="var(--color-bg-light)" />
         </main>
         <footer className="footer">
           <p>© {new Date().getFullYear()} Jacob Knuts Johansson. Alla rättigheter förbehållna.</p>
         </footer>
       </SmoothScroll>
+      {/* After the sections, since it measures them. The CSS puts it behind the page. */}
+      <World />
     </div>
   );
 }

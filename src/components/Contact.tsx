@@ -3,9 +3,9 @@ import { scrollToSection } from './SmoothScroll';
 
 const Contact = () => {
   return (
-    <section id="contact" className="section bg-coral">
+    <section id="contact" className="section place place-left">
       <FadeInSection>
-        <div className="container">
+        <div className="container panel panel-paper">
           <div className="contact-intro">
             <h2 className="section-title" tabIndex={-1}>Kontakt</h2>
             <p>Jag är alltid öppen för nya möjligheter och samarbeten.</p>
@@ -14,7 +14,7 @@ const Contact = () => {
                 <path d="M9 22a13 13 0 0 1 26 0" fill="var(--sun)" />
                 <path d="M1 23q7-4 14 0t14 0 14 0M6 30q6-3 12 0t12 0 8 0M22 18V7m-5 5 5-5 5 5" />
               </svg>
-              Tillbaka till ytan
+              Tillbaka till ön
             </a>
           </div>
           <div className="contact-links">

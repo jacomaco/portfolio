@@ -24,9 +24,9 @@ const education: EducationItem[] = [
 
 const Education = () => {
   return (
-    <section id="education" className="section bg-hero">
+    <section id="education" className="section place place-right">
       <FadeInSection>
-        <div className="container">
+        <div className="container panel panel-paper">
           <h2 className="section-title" tabIndex={-1}>Utbildning</h2>
           <div className="education-grid">
             {education.map((edu, index) => (

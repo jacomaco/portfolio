@@ -1,50 +1,25 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
-import { Color, Group, HalfFloatType, LinearMipmapLinearFilter, MathUtils, PerspectiveCamera, Quaternion, RenderTarget, Vector3, type DirectionalLight, type Mesh } from 'three'
+import { Group, HalfFloatType, LinearMipmapLinearFilter, MathUtils, PerspectiveCamera, Quaternion, RenderTarget, Vector3, type DirectionalLight, type HemisphereLight, type Mesh, type Object3D } from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { getComposition, palette } from './composition'
-import { fill, hemisphere, sun } from './lighting'
+import { getComposition } from './composition'
+import { fill } from './lighting'
 import { configureLoader, getRig, modelUrl, sunDirection } from './models'
+import { lights, setMood } from './mood'
+import { Above, beamPower, Below, createBeam, cullPlaces, onPage, preloadPlace, Touchable, type Culled, type Rigged } from './places'
+import { DEEP, finds, last, poseAt, shoreAt, shores, stops, STRIDE, type Journey, type View } from './route'
 import { createSea } from './sea'
 import { shoreBand, shoreDepth } from './shoreline'
-import { reefUrl, refractSun } from './underwater'
+import { lampAt, reefUrl, refractSun } from './underwater'
 
-const skyStops = [palette.sky, '#9C508E', '#EA716B', '#FFA25D', palette.horizon].map(hex => new Color(hex))
-const sunlight = new Color('#FFE99C')
 // Clip space to a texture whose first row is at the top.
 const toTexture = new Vector3(0.5, -0.5, 0.5)
 const sideways = new Vector3(1, 0, 0)
 const forwards = new Vector3(0, 0, 1)
+const upwards = new Vector3(0, 1, 0)
 const turn = new Quaternion()
-const columns = 96
-const rows = 48
-
-// Extend the sky beyond the opening view so a turn never exposes its edges.
-const skyWidth = 1.6
-const skyHeight = 1.3
-const skyBottom = -0.1
-function skyGradient(width: number, height: number, x: number, y: number, radius: number, stacked: boolean) {
-  const colors = new Float32Array((columns + 1) * (rows + 1) * 3)
-  const tint = new Color()
-  let offset = 0
-  for (let row = 0; row <= rows; row++) {
-    // On small screens the upper sky continues behind the copy outside the canvas.
-    const elevation = (1 - row / rows) * skyHeight + skyBottom
-    const stop = MathUtils.clamp(1 - elevation * (stacked ? 0.28 : 1), 0, 1) * (skyStops.length - 1)
-    const index = Math.min(Math.floor(stop), skyStops.length - 2)
-    const base = skyStops[index].clone().lerp(skyStops[index + 1], stop - index)
-    const dy = elevation * height / 2 - y
-    for (let col = 0; col <= columns; col++) {
-      const dx = (col / columns - 0.5) * width * skyWidth - x
-      const d = (dx * dx + dy * dy) / (radius * radius)
-      tint.copy(base).lerp(sunlight, 0.65 * Math.exp(-d / 2) + 0.32 * Math.exp(-d / 10))
-      tint.toArray(colors, offset)
-      offset += 3
-    }
-  }
-  return colors
-}
+const aim = new Vector3()
 
 function dampPointer(current: number, target: number, dt: number) {
   if (current === target) return target
@@ -53,148 +28,310 @@ function dampPointer(current: number, target: number, dt: number) {
 }
 
 // Loads on its own, so the first view never waits for what lies below it.
-function Reef({ underwater, island }: {
+function Reef({ underwater, island, shoal }: {
   underwater: ReturnType<typeof createSea>['underwater']
   island: ReturnType<typeof getComposition>['island']
+  shoal: RefObject<Group | null>
 }) {
   const { scene } = useLoader(GLTFLoader, reefUrl, configureLoader)
   const invalidate = useThree(state => state.invalidate)
   useLayoutEffect(() => {
+    underwater.dress(scene)
     // The slope below the beach moves and scales with the island.
-    const flank = underwater.dress(scene)
+    const flank = scene.getObjectByName('Flank')!
     flank.position.set(...island.position)
     flank.scale.setScalar(island.scale)
+    // The fish leave the reef and follow along to every other place.
+    const fish = scene.getObjectByName('Fish')
+    if (fish) shoal.current?.add(fish)
     invalidate()
-  }, [scene, underwater, island, invalidate])
+  }, [scene, underwater, island, shoal, invalidate])
   return <primitive object={scene} />
 }
 
-export default function BlockoutScene({ playing, progress, frame, frameHeight, onSubmerge }: {
-  onSubmerge?: (amount: number) => void
-  frameHeight?: number
-  playing: boolean; progress: RefObject<number> | null; frame: number
+/** Lowers the resolution, and only that, if the graphics card can't keep up. */
+function useSteadyFrames(playing: boolean) {
+  const setDpr = useThree(state => state.setDpr)
+  const start = useThree(state => state.viewport.initialDpr)
+  const meter = useRef({ times: [] as number[], skip: 90, scale: 1 })
+  useFrame((_, delta) => {
+    const m = meter.current
+    if (!playing || m.scale < 0.55) return
+    if (m.skip-- > 0) return
+    m.times.push(delta)
+    if (m.times.length < 60) return
+    const median = m.times.sort((a, b) => a - b)[30]
+    m.times = []
+    if (median < 1 / 38) return
+    m.scale *= 0.82
+    m.skip = 30
+    setDpr(start * m.scale)
+  })
+}
+
+export default function BlockoutScene({ playing, journey, frame, heroFrame, dark, onHint }: {
+  playing: boolean; journey: RefObject<Journey>
+  /** Share of the width that the opening composition uses */
+  frame: number
+  /** Height of the opening composition, below the text on small screens */
+  heroFrame?: number
+  dark: boolean
+  onHint: (hint: string | null) => void
 }) {
   const size = useThree(state => state.size)
   const camera = useThree(state => state.camera)
-  const canvas = useThree(state => state.gl.domElement)
   const invalidate = useThree(state => state.invalidate)
-  const opening = Math.min(frameHeight ?? size.height, size.height)
+  const stacked = heroFrame !== undefined
+  const opening = Math.min(heroFrame ?? size.height, size.height)
   const aspect = opening > 0 ? size.width / opening : 0
   const view = useMemo(() => aspect > 0 ? getComposition(aspect, frame) : null, [aspect, frame])
-  const skyColors = useMemo(() => {
-    if (!view) return null
-    const { sky, sun } = view
-    const [x, y, z] = sun.position
-    const scale = -320 / z
-    return skyGradient(sky.width, sky.height, x * scale, y * scale, sun.radius * scale, !!frameHeight)
-  }, [view, frameHeight])
+  const route = useMemo<View | null>(() => view && {
+    slope: Math.tan(MathUtils.degToRad(view.camera.fov / 2)), aspect: size.width / size.height,
+    stacked, heroHeight: view.camera.height, heroPitch: view.camera.pitch,
+  }, [view, size.width, size.height, stacked])
   const { scene: models } = useLoader(GLTFLoader, modelUrl, configureLoader)
   const rig = useMemo(() => getRig(models), [models])
   const above = useRef<Group>(null)
   const dive = useRef<Group>(null)
   const reef = useRef<Group>(null)
-  const backdrop = useRef<Group>(null)
+  const shoal = useRef<Group>(null)
+  const heavens = useRef<Mesh>(null)
   const float = useRef<Group>(null)
+  const boat = useRef<Group>(null)
+  const home = useRef<Group>(null)
+  const beam = useRef<Group>(null)
   const sunlight = useRef<DirectionalLight>(null)
-  const travel = useRef(progress?.current ?? 0)
+  const hemisphere = useRef<HemisphereLight>(null)
+  const filling = useRef<DirectionalLight>(null)
+  const travel = useRef(journey.current.u)
+  const region = useRef(-1)
+  const nightfall = useRef(dark ? 1 : 0)
   const frameCount = useRef(0)
   const water = useRef<Mesh>(null)
-  const shore = useRef<Mesh>(null)
+  const shore = useRef<Group>(null)
+  const [culled] = useState<Culled>(() => new Map())
+  const [rigged] = useState<Rigged>(() => ({}))
+  const play = useRef({ glance: -9, beam: 0, fright: 0, focus: -1 })
   const mirrorCamera = useMemo(() => new PerspectiveCamera(), [])
   const mirror = useMemo(() => new RenderTarget(1, 1, {
     type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter,
   }), [])
   useEffect(() => () => mirror.dispose(), [mirror])
-  const sea = useMemo(() => createSea(skyStops, mirror.texture), [mirror])
+  const sea = useMemo(() => createSea(mirror.texture), [mirror])
   useEffect(() => () => {
+    sea.heavens.dispose()
     sea.water.dispose()
     sea.underwater.dispose()
     sea.surf.dispose()
   }, [sea])
+  const light = useMemo(() => createBeam(), [])
+  useEffect(() => () => { light.geometry.dispose(); light.material.dispose() }, [light])
+  useSteadyFrames(playing)
 
-  const pointer = useRef({
-    area: null as HTMLElement | null,
-    event: null as PointerEvent | null,
-    x: 0, y: 0, targetX: 0, targetY: 0,
-  })
+  // Places join the scene one leg ahead of the camera, and then stay.
+  const [reached, setReached] = useState(() => Math.round(journey.current.u / 2))
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    // Let the first view settle before anything else is fetched.
+    const timer = setTimeout(() => setReady(true), 1200)
+    return () => clearTimeout(timer)
+  }, [])
+  const [seen, setSeen] = useState<ReadonlySet<number>>(() => new Set())
+  if (![reached - 1, reached, reached + 1].every(i => seen.has(i))) setSeen(new Set([...seen, reached - 1, reached, reached + 1]))
+  const near = (i: number) => seen.has(i) && (ready || i === reached)
+  useEffect(() => {
+    const next = ([, , 'wreck', 'lighthouse', 'garden', 'deep', 'jetty'] as const)[reached + 2]
+    if (ready && next) preloadPlace(next)
+  }, [reached, ready])
+
+  const pointer = useRef({ event: null as PointerEvent | null, active: false, x: 0, y: 0, targetX: 0, targetY: 0 })
   useLayoutEffect(() => {
     if (!playing) return
     const mouse = pointer.current
-    const area = canvas.closest<HTMLElement>('#hero') ?? canvas
-    mouse.area = area
     const reset = () => {
       mouse.event = null
+      mouse.active = false
       mouse.targetX = mouse.targetY = 0
     }
     const move = (event: PointerEvent) => {
       if (event.isPrimary && event.pointerType === 'mouse') mouse.event = event
       else reset()
     }
+    const startle = (event: MouseEvent) => {
+      if (!onPage(event) && camera.position.y < 0) play.current.fright = 1
+    }
     const controller = new AbortController()
     const options = { passive: true, signal: controller.signal }
-    area.addEventListener('pointermove', move, options)
-    area.addEventListener('pointerleave', reset, options)
-    area.addEventListener('pointercancel', reset, options)
+    window.addEventListener('pointermove', move, options)
+    document.documentElement.addEventListener('pointerleave', reset, options)
+    window.addEventListener('click', startle, options)
     window.addEventListener('blur', reset, options)
     window.addEventListener('resize', reset, options)
     return () => {
       controller.abort()
       reset()
-      mouse.area = null
       mouse.x = mouse.y = 0
     }
-  }, [canvas, playing])
+  }, [camera, playing])
+
+  // The highlighted group of skills lights up its coral.
+  const picked = useRef(-1)
+  useEffect(() => {
+    const pick = (event: Event) => {
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-colony]') : null
+      picked.current = row ? Number(row.dataset.colony) : -1
+      invalidate()
+    }
+    document.addEventListener('pointerover', pick, { passive: true })
+    return () => document.removeEventListener('pointerover', pick)
+  }, [invalidate])
+
+  // Scrolling and themes also have to reach a scene that stands still.
+  useEffect(() => {
+    const route_ = journey.current
+    route_.wake = invalidate
+    invalidate()
+    return () => { route_.wake = () => {} }
+  }, [journey, invalidate, playing, dark])
 
   useFrame((_, delta) => {
-    if (!view || !backdrop.current || !float.current || !above.current || !dive.current || !sunlight.current) return
+    if (!view || !route || !above.current || !dive.current || !sunlight.current || !hemisphere.current || !filling.current) return
     const dt = Math.min(delta, 0.08)
-    let x = 0, y = 0
-    if (!progress) travel.current = 0
-    else if (playing) {
-      const gap = progress.current - travel.current
-      // Native touch scrolling already tracks the finger without smoothing.
-      if (frameHeight) travel.current = progress.current
-      else travel.current += Math.abs(gap) < 0.0001 ? gap : gap * (1 - Math.exp(-7 * delta))
-      const mouse = pointer.current
-      if (mouse.event && mouse.area) {
-        const { clientX, clientY } = mouse.event
+    const mouse = pointer.current
+    const gap = journey.current.u - travel.current
+    // Native touch scrolling already tracks the finger without smoothing, and a
+    // jump in the menu should not fly through every place on the way.
+    if (!playing || stacked || Math.abs(gap) > 1.6) travel.current = journey.current.u
+    else travel.current += Math.abs(gap) < 0.0001 ? gap : gap * (1 - Math.exp(-7 * delta))
+    if (playing) {
+      if (mouse.event) {
+        mouse.active = true
+        mouse.targetX = 2 * mouse.event.clientX / size.width - 1
+        mouse.targetY = 2 * mouse.event.clientY / size.height - 1
         mouse.event = null
-        const { left, top, right, bottom, width, height } = mouse.area.getBoundingClientRect()
-        if (width && height && clientX >= left && clientX <= right && clientY >= top && clientY <= bottom) {
-          mouse.targetX = 2 * (clientX - left) / width - 1
-          mouse.targetY = 2 * (clientY - top) / height - 1
-        } else {
-          mouse.targetX = mouse.targetY = 0
-        }
       }
-      x = mouse.x = dampPointer(mouse.x, mouse.targetX, dt)
-      y = mouse.y = dampPointer(mouse.y, mouse.targetY, dt)
+      mouse.x = dampPointer(mouse.x, mouse.targetX, dt)
+      mouse.y = dampPointer(mouse.y, mouse.targetY, dt)
     }
-    // Reach the surface while the horizon is still visible. Slow the descent
-    // around zero so the passing wave has time to travel across the lens.
-    const p = MathUtils.smoothstep(travel.current, 0, 0.78)
-    const level = 1 - 2 * p
-    const height = view.camera.height * level * (0.4 + 0.6 * level * level)
-    const yaw = -x * Math.min(0.032, 0.018 * aspect)
-    const tilt = y * 0.014 * MathUtils.smoothstep(Math.abs(height), 0.1, 1.2)
-    const depth = 14 - 1.2 * p
-    const translation = depth * 0.9
-    camera.rotation.set(view.camera.pitch - 0.045 * p - tilt * 0.1, yaw * 0.1, 0, 'YXZ')
-    camera.position.set(-translation * yaw, height - translation * tilt, depth)
-    // 0 until the lens goes under, then easing out to 1 near the end of the dive.
-    // It follows the scroll alone, so the pointer never nudges the copy.
-    const rise = progress ? MathUtils.clamp((travel.current - 0.4) / 0.32, 0, 1) : 1
-    onSubmerge?.(1 - (1 - rise) ** 2)
+    const u = travel.current
+    const pose = poseAt(u, route)
+    const station = MathUtils.clamp(Math.round((u - 0.5) / 2), 0, last)
+    if (station !== reached) setReached(station)
+
+    const yaw = -mouse.x * Math.min(0.032, 0.018 * aspect)
+    const tilt = mouse.y * 0.014 * MathUtils.smoothstep(Math.abs(pose.y), 0.1, 1.2)
+    const translation = pose.z * 0.9
+    camera.rotation.set(pose.pitch - tilt * 0.1, yaw * 0.1, 0, 'YXZ')
+    camera.position.set(pose.x - translation * yaw, pose.y - translation * tilt, pose.z)
+
+    // On small screens the opening view sits below the text. Leave it by opening
+    // up to the whole screen, and keep the horizon in place on the way.
+    const height = MathUtils.lerp(opening, size.height, pose.away)
+    if (camera instanceof PerspectiveCamera) {
+      const overhang = journey.current.overhang * (1 - pose.away)
+      const top = height - size.height - overhang
+      const { view: window_ } = camera
+      if (!window_ || window_.fullHeight !== height || window_.offsetY !== top || window_.fullWidth !== size.width || window_.height !== size.height) {
+        camera.setViewOffset(size.width, height, 0, top, size.width, size.height)
+        mirrorCamera.aspect = size.width / height
+        mirrorCamera.updateProjectionMatrix()
+      }
+    }
+
     // Only draw both sides while a wave can intersect the camera's field of view.
     above.current.visible = camera.position.y > -1
-    dive.current.visible = camera.position.y < 1 + 1.55 * (size.height / opening - 1)
-    if (dive.current.visible) {
-      sea.underwater.descent.value = Math.max(0, travel.current - 0.55)
-    }
+    dive.current.visible = camera.position.y < 1 + 1.55 * (size.height / height - 1)
+    sea.underwater.descent.value = Math.max(0, -camera.position.y * 0.12)
+    sea.underwater.haze.value = pose.haze
     // The reef sits below every line of sight that still crosses the waterline.
-    if (reef.current) reef.current.visible = camera.position.y < -0.05
-    // A distant sky follows translation only, never the camera's rotation.
-    backdrop.current.position.copy(camera.position)
+    if (reef.current) reef.current.visible = camera.position.y < -0.05 && camera.position.x < 38
+    if (heavens.current) heavens.current.position.copy(camera.position)
+    cullPlaces(culled, camera.position.x)
+
+    // Night falls and lifts gradually when the theme changes.
+    nightfall.current = playing ? MathUtils.damp(nightfall.current, dark ? 1 : 0, 3, dt) : dark ? 1 : 0
+    const night = nightfall.current
+    setMood(pose.dusk, night)
+    sunlight.current.color.copy(lights.sun)
+    sunlight.current.intensity = lights.sunPower
+    hemisphere.current.color.copy(lights.sky)
+    hemisphere.current.groundColor.copy(lights.ground)
+    hemisphere.current.intensity = lights.hemisphere
+    // The tower and the jetty would otherwise turn a dark side to the visitor.
+    filling.current.intensity = lights.fill * (region.current > 0 ? 2.6 : 1)
+    // The sun is low over the jetty. The moon stays up.
+    const [sunX, sunY, sunZ] = view.sun.position
+    const { pitch } = view.camera
+    const sunDepth = -(sunZ * Math.cos(pitch) + sunY * Math.sin(pitch))
+    const sink = 0.128 * Math.max(0, pose.dusk - 0.3) / 0.7 * (1 - night)
+    // Seen from the later places, the sun stands over the open water beside the text.
+    const drift = pose.away * MathUtils.smoothstep(u, 1.5, 5)
+    const x = MathUtils.lerp(sunX / sunDepth, pose.side * 0.5 * route.slope * route.aspect, drift)
+    sea.uniforms.sunX.value = x
+    sea.uniforms.sunY.value = (sunY * Math.cos(pitch) - sunZ * Math.sin(pitch)) / sunDepth - sink
+    refractSun(sea.underwater.sunBelow.value, x, sea.uniforms.sunY.value)
+    const stretch = MathUtils.lerp(stacked ? 0.28 : 1, stacked ? 0.8 : 1, pose.away) / route.slope
+    sea.uniforms.skyScale.value.set(stretch, -pitch * stretch)
+
+    // Change shores while the surface is out of sight.
+    const at = shoreAt(camera.position.x)
+    if (at !== region.current) {
+      region.current = at
+      const { island, buoy, sun } = view
+      const far = 1e4
+      if (home.current) home.current.visible = at === 0
+      if (at === 0) {
+        sea.uniforms.island.value.set(island.position[0], island.position[2], 1 / island.scale)
+        sea.uniforms.buoy.value.set(buoy.position[0], buoy.position[2], 1 / buoy.scale)
+      } else if (at === 1) {
+        sea.uniforms.island.value.set(84, -4.5, 1 / 1.25)
+        sea.uniforms.buoy.value.set(far, far, 1)
+      } else {
+        sea.uniforms.island.value.set(far, far, 1)
+        sea.uniforms.buoy.value.set(235, 5.6, 1 / 0.5)
+      }
+      boat.current?.position.setX(view.boat.position[0] + shores[at] + [0, -13, 9][at])
+      // Fit the shadow map around whatever stands here.
+      const { current: lamp } = sunlight
+      const left = at === 0 ? island.position[0] - 3.8 * island.scale : at === 1 ? 78 : 232
+      const right = at === 0 ? Math.max(island.position[0] + 4.2 * island.scale, buoy.position[0] + 1.7 * buoy.scale) : at === 1 ? 90 : 247
+      const reach = (right - left) / 2 + 0.6 + (at === 1 ? 2.4 : 0)
+      sunDirection.value.set(...sun.direction).normalize()
+      lamp.target.position.set((left + right) / 2, at === 0 ? 1.6 * island.scale : at === 1 ? 5 : 1, at === 1 ? -4.5 : 0)
+      lamp.position.copy(lamp.target.position).addScaledVector(sunDirection.value, 24)
+      lamp.target.updateMatrixWorld()
+      Object.assign(lamp.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 6, far: 46 })
+      lamp.shadow.camera.updateProjectionMatrix()
+      lamp.shadow.autoUpdate = false
+      lamp.shadow.needsUpdate = true
+    }
+
+    // One shoal keeps the diver company, and changes places in between.
+    const { underwater } = sea
+    const spot = camera.position.x < 21 ? 0 : camera.position.x < 84 ? 1 : camera.position.x < 150 ? 2 : 3
+    underwater.shoalAt.value.set([0, 44, 127, 182][spot], [0, -4.6, -0.6, -27][spot], [0, -1, 0, -3][spot])
+    underwater.shoalSize.value = spot === 3 ? 0 : 1 - MathUtils.smoothstep(Math.abs(camera.position.x - underwater.shoalAt.value.x), 13, 20)
+    play.current.fright *= Math.exp(-0.9 * dt)
+    underwater.fright.value = play.current.fright
+
+    // The torch is lit in the deep. Without a mouse it searches out the find.
+    const deep = MathUtils.smoothstep(-camera.position.y, 11, 24)
+    underwater.torchPower.value = deep * (mouse.active || stacked ? 1 : 0.6)
+    const lookX = mouse.active ? mouse.x : pose.side
+    const lookY = mouse.active ? -mouse.y : -0.3
+    aim.set(lookX * route.slope * route.aspect, lookY * route.slope, -1).applyQuaternion(camera.quaternion)
+    underwater.torch.value.copy(aim).normalize()
+    // The find beside the current project shines brighter than the others.
+    const place = (camera.position.x + pose.side * route.slope * route.aspect * 12 - DEEP) / STRIDE
+    underwater.lamps.forEach((lamp, k) => {
+      const target = play.current.focus === k ? 1.7 : 0.45 + 0.75 * Math.max(0, 1 - Math.abs(place - k) * 1.4)
+      lamp.w = playing ? MathUtils.damp(lamp.w, target, 5, dt) : target
+    })
+    underwater.colony.forEach((glow, k) => {
+      const target = picked.current === k ? 0.95 : 0
+      glow.value = playing ? MathUtils.damp(glow.value, target, 6, dt) : target
+    })
+
     if (!playing) return
     const t = sea.uniforms.time.value += dt
     invalidate()
@@ -202,6 +339,20 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight, o
     // The palm sways slowly, so its shadow can skip every other frame.
     const { shadow } = sunlight.current
     shadow.needsUpdate = frameCount.current++ % 2 === 0
+    if (region.current === 1) {
+      play.current.beam *= Math.exp(-0.35 * dt)
+      if (beam.current) beam.current.rotation.y += dt * (0.42 + 3.4 * play.current.beam)
+      beamPower.value = 0.16 + 0.34 * night + 0.5 * play.current.beam
+      return
+    }
+    if (region.current === 2) {
+      rigged.Skiff?.position.setY(0.05 * Math.sin(t * 1.3))
+      rigged.Skiff?.rotation.set(0.05 * Math.sin(t * 1.1), 0.35 + 0.05 * Math.sin(t * 0.4), 0.025 * Math.sin(t * 0.9))
+      rigged.Bottle?.position.setY(0.05 + 0.055 * Math.sin(t * 1.5))
+      rigged.Bottle?.rotation.set(0.2 * Math.sin(t * 0.8), 0.5 + 0.16 * Math.sin(t * 0.35), 0.16 + 0.09 * Math.sin(t * 1.5 + 1))
+      return
+    }
+    if (!float.current) return
     float.current.position.y = view.buoy.scale * 0.06 * Math.sin(t * 1.48)
     float.current.rotation.set(0.035 * Math.sin(t * 1.12), 0.04 * Math.sin(t * 0.6), 0.055 * Math.cos(t * 1.48))
     const gust = 0.6 + 0.4 * Math.sin(t * 0.31)
@@ -221,8 +372,12 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight, o
     })
     const { head, gull, gullHead } = rig
     head.node.rotation.set(0.05 * Math.sin(t * 0.7) - 0.03 * typing, 0.09 * Math.sin(t * 0.43), 0.03 * Math.sin(t * 0.37))
+    // A click makes the gull hop and turn towards the visitor.
+    const since = t - play.current.glance
+    const hop = since < 0.5 ? Math.sin(since * 2 * Math.PI) ** 2 : 0
+    gull.node.position.y = gullRest(gull.node) + 0.34 * hop
     gull.node.rotation.set(0, 0.26 * Math.sin(t * 0.85), 0.12 * Math.max(0, Math.sin(t * 1.1)) ** 8)
-    const phase = t % 15
+    const phase = since < 3 ? 6 + since : t % 15
     const glance = MathUtils.smoothstep(phase, 6, 6.85) * (1 - MathUtils.smoothstep(phase, 8.15, 9))
     gullHead.node.rotation.set(0, 2.45 * glance, glance * (0.23 + 0.07 * Math.cos((phase - 6.85) * 4 * Math.PI / 1.3)), 'YXZ')
   })
@@ -231,7 +386,7 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight, o
   // left out, since the water shader evaluates the same gradient analytically.
   useFrame(({ gl, scene }) => {
     const renderer = gl as unknown as WebGPURenderer
-    const hidden = [water.current, shore.current, dive.current, backdrop.current]
+    const hidden = [water.current, shore.current, dive.current, heavens.current, beam.current]
     if (!view || camera.position.y <= 0) return
     mirrorCamera.position.copy(camera.position).setY(-camera.position.y)
     mirrorCamera.rotation.set(-camera.rotation.x, camera.rotation.y, 0, 'YXZ')
@@ -250,104 +405,160 @@ export default function BlockoutScene({ playing, progress, frame, frameHeight, o
   useLayoutEffect(() => {
     if (!view || !(camera instanceof PerspectiveCamera)) return
     camera.fov = view.camera.fov
-    // Extend only the lower edge of the frustum, keeping the island and
-    // horizon at their original size while the water fills the viewport.
-    camera.setViewOffset(size.width, opening, 0, 0, size.width, size.height)
+    // The frame loop sets the offset, so make it notice the new field of view.
+    camera.clearViewOffset()
+    camera.view = null
     mirrorCamera.fov = view.camera.fov
-    mirrorCamera.aspect = aspect
     mirrorCamera.near = 0.1
     mirrorCamera.far = 500
-    mirrorCamera.updateProjectionMatrix()
     const width = Math.min(1024, Math.round(size.width * 0.75))
     mirror.setSize(width, Math.max(1, Math.round(width / aspect)))
-    invalidate()
-  }, [aspect, camera, invalidate, mirror, mirrorCamera, opening, size.width, size.height, view])
-
-  useLayoutEffect(() => {
-    if (!view || !sunlight.current) return
-    const { uniforms } = sea
-    const [x, y, z] = view.sun.position
+    const { sun } = view
     const { pitch } = view.camera
-    const sunDepth = -(z * Math.cos(pitch) + y * Math.sin(pitch))
-    uniforms.sunX.value = x / sunDepth
-    uniforms.sunY.value = (y * Math.cos(pitch) - z * Math.sin(pitch)) / sunDepth
-    refractSun(sea.underwater.sunBelow.value, uniforms.sunX.value, uniforms.sunY.value)
-    uniforms.sunRadius.value = view.sun.radius / sunDepth
-    // Slope to sky elevation, in the pitched frame the gradient is painted in.
-    const skySlope = (frameHeight ? 0.28 : 1) / Math.tan(MathUtils.degToRad(view.camera.fov / 2))
-    uniforms.skyScale.value.set(skySlope, -pitch * skySlope)
-    const { island, buoy } = view
-    uniforms.buoy.value.set(buoy.position[0], buoy.position[2], 1 / buoy.scale)
-    uniforms.island.value.set(island.position[0], island.position[2], 1 / island.scale)
-
-    // Fit the shadow map around the island and the buoy, whatever their layout.
-    const light = sunlight.current
-    const left = island.position[0] - 3.8 * island.scale
-    const right = Math.max(island.position[0] + 4.2 * island.scale, buoy.position[0] + 1.7 * buoy.scale)
-    const reach = (right - left) / 2 + 0.6
-    sunDirection.value.set(...view.sun.direction).normalize()
-    light.target.position.set((left + right) / 2, 1.6 * island.scale, 0)
-    light.position.copy(light.target.position).addScaledVector(sunDirection.value, 24)
-    light.target.updateMatrixWorld()
-    Object.assign(light.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 8, far: 40 })
-    light.shadow.camera.updateProjectionMatrix()
-    light.shadow.autoUpdate = false
-    light.shadow.needsUpdate = true
+    sea.uniforms.sunRadius.value = sun.radius / -(sun.position[2] * Math.cos(pitch) + sun.position[1] * Math.sin(pitch))
+    region.current = -1
     invalidate()
-  }, [view, frameHeight, invalidate, sea])
+  }, [aspect, camera, invalidate, mirror, mirrorCamera, sea, size.width, size.height, view])
 
-  if (!view || !skyColors) return null
+  if (!view) return null
+  const { underwater } = sea
+  const [buoyX, , buoyZ] = view.buoy.position
   return (
     <>
       <group ref={dive}>
-        <mesh material={sea.underwater.backdrop} frustumCulled={false} renderOrder={1}>
+        <mesh material={underwater.backdrop} frustumCulled={false} renderOrder={1}>
           <planeGeometry args={[2, 2]} />
         </mesh>
         <group ref={reef} visible={false}>
           <Suspense fallback={null}>
-            <Reef underwater={sea.underwater} island={view.island} />
+            {(near(0) || near(1)) && <Reef underwater={underwater} island={view.island} shoal={shoal} />}
           </Suspense>
         </group>
-        <mesh material={sea.underwater.veil} frustumCulled={false} renderOrder={3}>
+        <group ref={shoal} />
+        <Suspense fallback={null}>
+          {(ready || reached > 0) && <Below place="terrain" underwater={underwater} culled={culled} x={140} reach={1e3} />}
+        </Suspense>
+        <Suspense fallback={null}>
+          {near(2) && <Below place="wreck" underwater={underwater} floor={13.6} culled={culled} x={42} reach={36} />}
+        </Suspense>
+        <Suspense fallback={null}>
+          {near(3) && <Below place="lighthouse" underwater={underwater} floor={16} culled={culled} x={84} reach={40} />}
+        </Suspense>
+        <Suspense fallback={null}>
+          {near(4) && <Below place="garden" underwater={underwater} floor={8.6} culled={culled} x={126} reach={40} />}
+        </Suspense>
+        <Suspense fallback={null}>
+          {near(5) && <Below place="deep" underwater={underwater} culled={culled} x={182} reach={44} />}
+          {near(5) && lampAt.map((position, k) => (
+            <mesh key={k} position={position} material={underwater.halos[k]} renderOrder={2.98}>
+              <planeGeometry args={[7.5, 7.5]} />
+            </mesh>
+          ))}
+        </Suspense>
+        <Suspense fallback={null}>
+          {near(6) && <Below place="jetty" underwater={underwater} floor={7.6} culled={culled} x={236} />}
+        </Suspense>
+        <mesh material={underwater.veil} frustumCulled={false} renderOrder={3}>
           <planeGeometry args={[2, 2]} />
         </mesh>
       </group>
       <group ref={above}>
-        <group ref={backdrop} rotation-x={view.camera.pitch}>
-          <mesh position={[0, view.sky.height * (skyHeight + 2 * skyBottom) / 4, -320]} scale={[view.sky.width * skyWidth, view.sky.height * skyHeight / 2, 1]}>
-            <planeGeometry args={[1, 1, columns, rows]}>
-              <bufferAttribute attach="attributes-color" args={[skyColors, 3]} />
-            </planeGeometry>
-            <meshBasicMaterial vertexColors />
-          </mesh>
-          <mesh position={view.sun.position} scale={view.sun.radius}>
-            <circleGeometry args={[1, 80]} />
-            <meshBasicMaterial color={palette.sun} />
-          </mesh>
-        </group>
-        <group {...view.boat}>
+        <mesh ref={heavens} material={sea.heavens} frustumCulled={false} renderOrder={-1}>
+          <planeGeometry args={[2, 2]} />
+        </mesh>
+        <group ref={boat} {...view.boat}>
           <primitive object={rig.boat} />
         </group>
         <mesh ref={water} material={sea.water} frustumCulled={false}>
           <planeGeometry args={[1, 1, size.width < 768 ? 64 : 128, 176]} />
         </mesh>
-        <mesh ref={shore} material={sea.surf} {...view.island}>
-          <bufferGeometry>
-            <bufferAttribute attach="attributes-position" args={[shoreBand, 3]} />
-            <bufferAttribute attach="attributes-depth" args={[shoreDepth, 1]} />
-          </bufferGeometry>
-        </mesh>
-        <hemisphereLight args={hemisphere} />
-        <directionalLight {...fill} />
-        <directionalLight ref={sunlight} {...sun} castShadow shadow-radius={2.5}
+        <group ref={shore}>
+          {[view.island, { position: [84, 0, -4.5] as const, scale: 1.25 }].map((props, i) => (
+            <mesh key={i} material={sea.surf} {...props}>
+              <bufferGeometry>
+                <bufferAttribute attach="attributes-position" args={[shoreBand, 3]} />
+                <bufferAttribute attach="attributes-depth" args={[shoreDepth, 1]} />
+              </bufferGeometry>
+            </mesh>
+          ))}
+        </group>
+        <hemisphereLight ref={hemisphere} />
+        <directionalLight ref={filling} {...fill} />
+        <directionalLight ref={sunlight} castShadow shadow-radius={2.5}
           shadow-mapSize={size.width < 768 ? 1024 : 2048} shadow-bias={-0.0006} shadow-normalBias={0.03} />
-        <group {...view.island}>
-          <primitive object={rig.island} />
+        <group ref={home}>
+          <group {...view.island}>
+            <primitive object={rig.island} />
+          </group>
+          <group ref={float} {...view.buoy}>
+            <primitive object={rig.buoy} />
+          </group>
         </group>
-        <group ref={float} {...view.buoy}>
-          <primitive object={rig.buoy} />
-        </group>
+        <Suspense fallback={null}>
+          {near(3) && (
+            <Above place="lighthouse" culled={culled} x={84} rigged={rigged}>
+              <Beam beam={beam} light={light} rigged={rigged} />
+            </Above>
+          )}
+        </Suspense>
+        <Suspense fallback={null}>
+          {near(6) && <Above place="jetty" culled={culled} x={236} rigged={rigged} />}
+        </Suspense>
       </group>
+      {stops[reached].id === 'hero' && (
+        <Touchable position={[buoyX, 0.9 * view.buoy.scale, buoyZ]} radius={1.3 * view.buoy.scale} hint="Hälsa på måsen" onHint={onHint}
+          onTouch={() => { play.current.glance = sea.uniforms.time.value }} />
+      )}
+      {stops[reached].id === 'education' && (
+        <Touchable position={[83.6, 8.6, -5.7]} radius={4} hint="Snurra på fyrljuset" onHint={onHint} onTouch={() => { play.current.beam = 1 }} />
+      )}
+      {stops[reached].id === 'projects' && Array.from({ length: finds }, (_, k) => (
+        <Touchable key={k} position={[DEEP + k * STRIDE, -32.2, 0.6]} radius={2.4} hint="Öppna fyndet"
+          onHint={hint => { play.current.focus = hint ? k : -1; onHint(hint) }}
+          onTouch={() => openFind(k)} />
+      ))}
+      {stops[reached].id === 'contact' && (
+        <>
+          <Touchable position={[235, 0.1, 5.6]} radius={0.85} hint="Öppna flaskposten" onHint={onHint} onTouch={writeLetter} />
+          <Touchable position={[239.6, 2.4, -0.35]} radius={0.75} hint="Lägg ett brev på lådan" onHint={onHint} onTouch={writeLetter} />
+        </>
+      )}
     </>
   )
+}
+
+const rests = new WeakMap<Object3D, number>()
+function gullRest(node: Object3D) {
+  const rest = rests.get(node) ?? node.position.y
+  rests.set(node, rest)
+  return rest
+}
+
+/** Hangs the beam on the lamp. The skerry is scaled, so follow its world position. */
+function Beam({ beam, light, rigged }: { beam: RefObject<Group | null>; light: ReturnType<typeof createBeam>; rigged: Rigged }) {
+  useLayoutEffect(() => {
+    if (!rigged.Beacon || !beam.current) return
+    rigged.Beacon.updateWorldMatrix(true, false)
+    beam.current.position.setFromMatrixPosition(rigged.Beacon.matrixWorld)
+    beam.current.quaternion.setFromAxisAngle(upwards, 0.9)
+  }, [beam, rigged])
+  return (
+    <group ref={beam}>
+      {[0, Math.PI].map(angle => (
+        <mesh key={angle} rotation-y={angle} geometry={light.geometry} material={light.material} renderOrder={5} frustumCulled={false} />
+      ))}
+    </group>
+  )
+}
+
+// The same actions exist as ordinary controls in the page.
+function openFind(k: number) {
+  const card = document.querySelectorAll<HTMLElement>('.project-card')[k]
+  const details = card?.querySelector<HTMLDetailsElement>('.project-content details')
+  if (!details) return
+  details.open = true
+  details.querySelector('summary')?.focus({ preventScroll: true })
+}
+function writeLetter() {
+  document.querySelector<HTMLAnchorElement>('#contact a[href^="mailto:"]')?.click()
 }

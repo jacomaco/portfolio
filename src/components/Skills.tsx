@@ -11,13 +11,14 @@ const skills = {
 
 const Skills = () => {
   return (
-    <section id="skills" className="section bg-light">
+    <section id="skills" className="section place place-left">
       <FadeInSection>
-        <div className="container">
+        <div className="container panel">
           <h2 className="section-title" tabIndex={-1}>Kunskaper och tekniker</h2>
           <div className="skills-grid">
-            {Object.entries(skills).map(([category, items]) => (
-              <div className="skill-category" key={category}>
+            {Object.entries(skills).map(([category, items], index) => (
+              // Each group has a coral colony of its own colour in the scene.
+              <div className="skill-category" key={category} data-colony={index}>
                 <h3>{category}</h3>
                 <ul className="skill-tags">
                   {items.map(skill => <li key={skill}>{skill}</li>)}
