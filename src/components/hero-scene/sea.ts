@@ -1,36 +1,67 @@
-import { Color, Matrix4, Vector2, Vector3, type Texture } from 'three'
+import { Matrix4, Vector2, Vector3, type Texture } from 'three'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import {
-  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, dFdx, dFdy, dot, exp, float, Fn,
+  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, dFdx, dFdy, dot, exp, float, floor, Fn, fract, fwidth,
   length, max, min, mix, modelViewMatrix, normalize, positionGeometry, pow, reflect, sin, smoothstep, sqrt, texture,
-  uniform, uniformArray, uv, varyingProperty, vec2, vec3, vec4,
+  uniform, uv, varyingProperty, vec2, vec3, vec4,
 } from 'three/tsl'
-import { noise, projectionColumn, spectrum, type Vec3 } from './optics'
+import { mood, sky, time } from './mood'
+import { lensVertex, noise, projectionColumn, spectrum, type Float, type Vec3 } from './optics'
 import { createUnderwater } from './underwater'
 
-export function createSea(skyStops: Color[], mirrorTexture: Texture) {
+export function createSea(mirrorTexture: Texture) {
   // Shared by every material, so the clock and the sun agree across the waterline.
   const uniforms = {
-    time: uniform(0),
+    time,
     sunX: uniform(0), sunY: uniform(0), sunRadius: uniform(1),
     skyScale: uniform(new Vector2()),
     buoy: uniform(new Vector3()), island: uniform(new Vector3()),
     mirrorMatrix: uniform(new Matrix4()),
   }
-  const { time, sunX, sunY, sunRadius, skyScale, buoy, island, mirrorMatrix } = uniforms
-  const sky = uniformArray<'vec3'>(skyStops.map(({ r, g, b }) => new Vector3(r, g, b)), 'vec3')
+  const { sunX, sunY, sunRadius, skyScale, buoy, island, mirrorMatrix } = uniforms
 
   // The same gradient and sun glow as the backdrop, looked up by direction. Stop
   // short of the violet zenith, which speckles the steepest facets.
-  const skyColor = Fn(([ray]: [Vec3]) => {
-    const slope = ray.y.div(max(0.05, length(ray.xz)))
-    const stop = clamp(float(1).sub(slope.mul(skyScale.x)).sub(skyScale.y), 0.42, 1).mul(4).toVar()
+  const gradient = (slope: Float, zenith: number) => {
+    const stop = clamp(float(1).sub(slope.mul(skyScale.x)).sub(skyScale.y), zenith, 1).mul(4).toVar()
     let color: Vec3 = sky.element(0)
     for (let i = 0; i < 4; i++) color = mix(color, sky.element(i + 1), clamp(stop.sub(i), 0, 1))
+    return color
+  }
+  const skyColor = Fn(([ray]: [Vec3]) => {
+    const color = gradient(ray.y.div(max(0.05, length(ray.xz))), 0.42)
     const offset = ray.xy.div(max(0.05, ray.z.negate())).sub(vec2(sunX, sunY)).div(sunRadius).toVar()
     const d = dot(offset, offset)
-    return mix(color, vec3(1, 0.81, 0.33), exp(d.div(-2)).mul(0.55).add(exp(d.div(-10)).mul(0.3)))
+    return mix(color, mood.glow, exp(d.div(-2)).mul(0.55).add(exp(d.div(-10)).mul(0.3)))
   })
+
+  // The sky itself: the full gradient, the sun or the moon, and the first stars.
+  // It follows the camera, so the sky never runs out however far the route goes.
+  const { vertex, viewRay } = lensVertex('vSkyRay', 1)
+  const heavens = new MeshBasicNodeMaterial({ depthTest: false, depthWrite: false })
+  heavens.vertexNode = vertex
+  heavens.fragmentNode = Fn(() => {
+    const flat = viewRay.xy.div(viewRay.z.negate()).toVar()
+    const color = gradient(flat.y, 0).toVar()
+    const offset = flat.sub(vec2(sunX, sunY)).div(sunRadius).toVar()
+    const d = dot(offset, offset).toVar()
+    color.assign(mix(color, mood.glow, exp(d.div(-2)).mul(0.65).add(exp(d.div(-10)).mul(0.32))))
+    // One star at most in every cell, fading out towards the horizon and the sun
+    const cell = floor(flat.mul(34)).toVar()
+    const seed = fract(sin(dot(cell, vec2(12.9898, 78.233))).mul(43758.5453)).toVar()
+    const other = fract(seed.mul(91.7)).toVar()
+    const reach = length(fract(flat.mul(34)).sub(vec2(other, fract(seed.mul(37.1))).mul(0.7).add(0.15)))
+    const twinkle = sin(time.mul(seed.mul(2).add(0.8)).add(other.mul(40))).mul(0.25).add(0.75)
+    const star = float(1).sub(smoothstep(0.015, seed.mul(0.05).add(0.03), reach)).mul(smoothstep(0.72, 0.76, seed)).mul(twinkle)
+    color.addAssign(vec3(0.85, 0.9, 1).mul(star).mul(mood.stars).mul(smoothstep(0.08, 0.42, flat.y)).mul(float(1).sub(exp(d.div(-9)))))
+    const rim = length(offset).div(mood.discSize).toVar()
+    const edge = fwidth(rim)
+    // The moon has seas, the sun does not.
+    const seas = noise(offset.mul(3.1).add(4)).mul(0.2).mul(smoothstep(0.7, 1, mood.stars))
+    color.assign(mix(color, mood.disc.mul(float(1).sub(seas)), float(1).sub(smoothstep(float(1).sub(edge), float(1).add(edge), rim))))
+    color.addAssign(fract(sin(dot(flat.mul(913), vec2(12.9, 78.2))).mul(43758.5)).sub(0.5).mul(0.004))
+    return vec4(color, 1)
+  })()
 
   const surface = varyingProperty('vec2', 'vSurface')
   const openSea = varyingProperty('float', 'vOpenSea')
@@ -106,6 +137,7 @@ export function createSea(skyStops: Color[], mirrorTexture: Texture) {
     const through = pow(max(0, dot(eye.negate(), sun)), 3)
     body.addAssign(vec3(0.02, 0.17, 0.16).mul(crest).mul(through.mul(0.9).add(0.3))
       .mul(smoothstep(0, 0.3, length(slope)).mul(0.6).add(0.4)))
+    body.mulAssign(mood.water)
     // The hull and the ring block the light just around them.
     body.mulAssign(float(1).sub(float(1).sub(smoothstep(0.05, 0.55, abs(edge))).mul(0.6)))
     const color = mix(body, reflection, fresnel).toVar()
@@ -117,14 +149,14 @@ export function createSea(skyStops: Color[], mirrorTexture: Texture) {
     const facets = exp(dot(miss, miss).negate().div(spread.mul(2))).div(spread)
     const schlick = pow(float(1).sub(max(0, dot(halfway, eye))), 5).mul(0.98).add(0.02)
     const glitter = float(1).sub(exp(facets.mul(schlick).mul(float(1).sub(subject.a)).mul(-0.022))).toVar()
-    color.assign(mix(color, mix(vec3(1, 0.6, 0.2), vec3(1, 0.93, 0.68), glitter), glitter))
+    color.assign(mix(color, mix(mood.glitterLow, mood.glitterHigh, glitter), glitter))
 
     // Haze joins the sea and the sky at the horizon.
     const horizon = skyColor(normalize(vec3(eye.x.negate(), 0.02, eye.z.negate())))
     color.assign(mix(color, horizon, smoothstep(60, 280, range).mul(0.55)))
     // Warm air also lifts the middle distance, where the dark hero copy sits.
     const air = smoothstep(13, 38, range).mul(0.62).mul(float(1).sub(smoothstep(90, 280, range).mul(0.45)))
-    color.assign(mix(color, vec3(0.83, 0.43, 0.33), air.mul(float(1).sub(glitter)).mul(smoothstep(0.6, 2.4, cameraPosition.y))))
+    color.assign(mix(color, mood.air, air.mul(float(1).sub(glitter)).mul(smoothstep(0.6, 2.4, cameraPosition.y))))
     return vec4(color, 1)
   })()
 
@@ -155,8 +187,8 @@ export function createSea(skyStops: Color[], mirrorTexture: Texture) {
       .add(trail.mul(smoothstep(0.42, 0.8, lace)).mul(float(0.55).sub(surge.mul(0.25)))), 0, 1).toVar()
     // Wet sand shows through the thinnest water.
     const wet = float(1).sub(smoothstep(0.1, 0.42, d))
-    return vec4(mix(vec3(0.1, 0.11, 0.09), vec3(0.95, 0.86, 0.76), foam), mix(wet.mul(0.42), 0.92, foam))
+    return vec4(mix(vec3(0.1, 0.11, 0.09), vec3(0.95, 0.86, 0.76), foam).mul(mood.far), mix(wet.mul(0.42), 0.92, foam))
   })()
 
-  return { water, surf, uniforms, underwater }
+  return { heavens, water, surf, uniforms, underwater }
 }

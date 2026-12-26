@@ -36,6 +36,48 @@ html {
   scroll-behavior: auto;
 }
 
+/* The scene behind the page. The gradients stand in until it has loaded, and
+   wherever it can't run. */
+.world {
+  position: fixed;
+  inset: 0;
+  /* Stay put while the address bar comes and goes. */
+  height: 100lvh;
+  z-index: 0;
+  background: linear-gradient(#563397, #ea716b 25%, #ffcf82 48%, #e69992 49%, #61adc2 72%, #19385c);
+}
+
+.world::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#1f6f8c, #0f3f5e 45%, #0a2338);
+  opacity: 0;
+  transition: opacity .5s ease-out;
+}
+
+.world[data-zone="below"]::before {
+  opacity: 1;
+}
+
+[data-theme="dark"] .world {
+  background: linear-gradient(#0b1535, #24406f 40%, #4a6c9c 49%, #1b2f55 50%, #0a1226);
+}
+
+.world > div {
+  position: absolute !important;
+  inset: 0;
+  pointer-events: none !important;
+}
+
+.can-touch, .can-touch body {
+  cursor: pointer;
+}
+
+#smooth-wrapper {
+  z-index: 1;
+}
+
 body {
   font-family:
     "Zilla Slab",
@@ -76,16 +118,6 @@ body {
   color: var(--color-text-dark);
   border-bottom: 1px solid var(--line);
   padding: 1rem clamp(1rem, 4vw, 4rem);
-}
-
-.scroll-progress {
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 3px;
-  background: var(--sun);
-  transform: scaleX(0);
-  transform-origin: left center;
-  pointer-events: none;
 }
 
 .nav-container, .nav-home, .nav-controls, .nav-links {
@@ -180,6 +212,61 @@ body {
   margin: 0 auto;
 }
 
+/* Every section is a place on the route. The space above it is the journey there,
+   when only the scene is in view. */
+.section:not(#hero) {
+  margin-top: 120vh;
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+}
+
+.panel {
+  --color-text-dark: #f6fbff;
+  --color-text-muted: #d3e1ec;
+  --accent: #ffd48a;
+  --line: #d9efff38;
+  background: #07203ad1;
+  color: var(--color-text-dark);
+  border: 1px solid #bfe6ff2b;
+  border-radius: 22px;
+  padding: clamp(1.5rem, 3vw, 2.75rem);
+  box-shadow: 0 24px 60px #020c1c59;
+}
+
+.panel-paper {
+  --color-text-dark: #20243a;
+  --color-text-muted: #45455a;
+  --accent: #8f3820;
+  --line: #22264130;
+  background: #fffbf4eb;
+  border-color: #ffffff8c;
+}
+
+[data-theme="dark"] .panel {
+  --color-text-dark: #f6fbff;
+  --color-text-muted: #d3e1ec;
+  --accent: #ffd48a;
+  --line: #d9efff38;
+  background: #0a1730db;
+  border-color: #bfd4ff2b;
+}
+
+/* The place itself keeps the other half of a wide screen. */
+@media (min-width: 1025px) {
+  .place .container {
+    width: min(47vw, 700px);
+  }
+
+  .place-left > * {
+    justify-self: start;
+  }
+
+  .place-right > * {
+    justify-self: end;
+  }
+}
+
 .section:not(#hero) {
   font: 400 1.0625rem/1.65 "Outfit", system-ui, sans-serif;
   overflow-wrap: anywhere;
@@ -198,32 +285,6 @@ body {
   letter-spacing: -.025em;
 }
 
-.bg-hero {
-  background: var(--color-hero-start);
-  color: #fff8ec;
-  --color-text-muted: #d7dce8;
-  --accent: #ffda92;
-  --line: #fff1d83b;
-}
-
-.bg-coral {
-  background: var(--color-coral-start);
-  color: var(--color-text-dark);
-}
-
-.bg-light {
-  background: var(--color-bg-light);
-  color: var(--color-text-dark);
-}
-
-#education, #projects {
-  background-image: radial-gradient(ellipse 48% 46% at 50% 50%, #61adc217, transparent 100%);
-}
-
-#contact {
-  background-image: radial-gradient(ellipse 32% 46% at 34% 50%, #ffb5621a, transparent 100%);
-}
-
 .card-glass {
   background: rgba(255, 255, 255, 0.15);
   backdrop-filter: blur(10px);
@@ -236,72 +297,25 @@ body {
   transform: translateX(5px);
 }
 
-.wave-divider-container {
-  position: relative;
-  top: 0;
-  left: 0;
-  width: 100%;
-  overflow: hidden;
-  line-height: 0;
-  margin-top: -2px;
-  margin-bottom: -2px;
-}
-
-.wave-svg {
-  position: relative;
-  left: 0;
-  display: block;
-  width: 200%;
-  height: 70px;
-  animation: moveWave 15s ease-in-out infinite alternate;
-  animation-play-state: paused;
-  transform-origin: center;
-  /* Viktigt: animera inte transform här. En transform-animation får ett
-     eget compositor-lager, och när ScrollSmoother samtidigt flyttar
-     #smooth-content på bråkdelspixlar resamplas vågens kanter -> skimmer.
-     Genom att animera `left` ritas vågen in i samma lager som resten av
-     sidan och kanterna förblir knivskarpa. */
-  shape-rendering: geometricPrecision;
-}
-
-.wave-svg.in-view {
-  animation-play-state: running;
-}
-
-.wave-flip {
-  transform: scaleY(-1);
-}
-
-@keyframes moveWave {
-  from {
-    left: 0;
-  }
-  to {
-    left: -100%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wave-svg {
-    animation: none;
-    left: 0;
-  }
-}
-
-@media (min-width: 768px) {
-  .wave-svg {
-    height: 110px; 
-  }
-}
-
 #hero {
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  background: linear-gradient(#563397, #ea716b 25%, #ffcf82 48%, #e69992 49%, #61adc2 72%, #19385c);
-  padding: 90px 4% 110px;
+  padding: 90px 6% 110px 4%;
   position: relative;
+}
+
+/* Moonlight needs light letters. */
+[data-theme="dark"] #hero .container {
+  --color-text-dark: #fdf6e8;
+  --color-text-muted: #e3e9f7;
+  --color-accent-blue: #ffd48a;
+  text-shadow: 0 0 18px #060c22b3;
+}
+
+[data-theme="dark"] #hero .btn {
+  text-shadow: none;
 }
 
 #hero .container {
@@ -312,16 +326,6 @@ body {
   --color-text-dark: #17152e;
   --color-text-muted: #151429;
   --color-accent-blue: #49203b;
-}
-
-.hero-scene {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.hero-scene > div {
-  pointer-events: none !important;
 }
 
 #hero .hero-tagline, #hero .cta-label {
@@ -450,31 +454,11 @@ body {
   color: #17182f;
 }
 
-/* Waits below the screen while the island is in view, then glides up into place.
-   The hero scene sets --submerged: 0 above the surface, 1 below it. */
 .about-content {
-  translate: 0 calc((1 - var(--submerged, 1)) * 60vh);
-}
-
-.about-content, #contact .container {
   display: grid;
   grid-template-columns: 34% 1fr;
   gap: clamp(2rem, 6vw, 5rem);
   align-items: center;
-}
-
-#about {
-  position: relative;
-  overflow: clip;
-  color: #f5fbff;
-  padding-bottom: clamp(5rem, 10vw, 8rem);
-}
-
-#about > .wave-divider-container {
-  position: absolute;
-  top: auto;
-  bottom: 0;
-  pointer-events: none;
 }
 
 .about-photo {
@@ -507,16 +491,15 @@ body {
   margin-top: 1rem;
 }
 
-.experience-card, .skill-category, .project-card {
+.experience-card, .skill-category {
   display: grid;
   align-items: start;
-  grid-template-columns: 31% minmax(0, 1fr);
-  gap: 2.5rem;
+  gap: 1rem;
   border-top: 1px solid var(--line);
   padding-block: 2rem;
 }
 
-.experience-card:last-child, .skill-category:last-child, .project-card:last-child {
+.experience-card:last-child, .skill-category:last-child {
   padding-bottom: 0;
 }
 
@@ -558,8 +541,7 @@ body {
 
 .education-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(2rem, 5vw, 4rem);
+  gap: 2rem;
 }
 
 .education-card {
@@ -573,12 +555,13 @@ body {
 }
 
 .skill-category {
-  grid-template-columns: 25% minmax(0, 1fr);
-  padding-block: 1.25rem;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  gap: 1.25rem;
+  padding-block: 1rem;
 }
 
 .skill-category h3 {
-  font-size: 1.375rem;
+  font-size: 1.3125rem;
   padding-top: .125rem;
 }
 
@@ -612,10 +595,28 @@ body {
   font-weight: 700;
 }
 
+/* Each project lies beside a find of its own, further along the sea floor. */
+#projects .container > .section-title, .section-lead {
+  color: #f6fbff;
+  text-shadow: 0 0 18px #04142bd9, 0 1px 3px #04142b80;
+}
+
+#projects .section-title {
+  margin-bottom: .5rem;
+}
+
+.section-lead {
+  font-size: 1.25rem;
+}
+
 .project-card {
-  grid-template-columns: 38% minmax(0, 1fr);
-  padding-block: clamp(2rem, 4vw, 3rem);
-  gap: clamp(2rem, 4vw, 3rem);
+  display: grid;
+  gap: 1.5rem;
+  margin-top: 24vh;
+}
+
+.project-card:first-child {
+  margin-top: clamp(2rem, 4vw, 3rem);
 }
 
 .project-art {
@@ -663,7 +664,7 @@ body {
 }
 
 .project-link:hover, .project-card summary:hover {
-  color: white;
+  color: var(--color-text-dark);
 }
 
 .project-link--secondary {
@@ -776,16 +777,13 @@ body {
   flex-shrink: 0;
 }
 
-#contact .container {
-  grid-template-columns: 1fr 1.1fr;
-}
-
 .contact-intro p {
   font-size: 1.25rem;
   max-width: 32ch;
 }
 
 .surface-link {
+  margin-bottom: 1.5rem;
   display: inline-flex;
   align-items: center;
   gap: .75rem;
@@ -828,12 +826,102 @@ body {
 }
 
 .footer {
-  margin-top: -1px;
-  padding: 2rem;
+  padding: 2rem 1.25rem;
   text-align: center;
-  background: var(--color-bg-light);
-  color: var(--color-text-muted);
+  color: #fff8ec;
+  text-shadow: 0 1px 6px #0c1226cc;
   font: .9375rem/1.5 "Outfit", system-ui, sans-serif;
+}
+
+/* The depth gauge fits in the margin, clear of the text. It also holds the button
+   that stops the motion. */
+.hud {
+  position: fixed;
+  right: clamp(.25rem, .8vw, .875rem);
+  top: calc(50% + 38px);
+  translate: 0 -50%;
+  z-index: 900;
+  display: grid;
+  justify-items: center;
+  gap: .375rem;
+  width: 50px;
+  padding: .875rem 0 .1875rem;
+  border-radius: 25px;
+  background: #07182ec7;
+  color: #f6fbff;
+  font: 500 .8125rem/1.2 "Outfit", system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.hud-place {
+  writing-mode: vertical-rl;
+  min-height: 8.25rem;
+  text-align: center;
+  font: 600 1rem/1 "Zilla Slab", Georgia, serif;
+}
+
+.hud-depth {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-route path {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.hud-surface { stroke: #8fdcef; stroke-width: 2; }
+.hud-ahead { stroke: #ffffff59; stroke-width: 1.5; }
+.hud-behind { stroke: #ffc46b; stroke-width: 3; }
+.hud-marker { fill: #fff5c0; stroke: #07182e; stroke-width: 2; }
+
+.hud-pause {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff1f;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.hud-pause:hover {
+  background: #ffffff3d;
+}
+
+.hud-tip {
+  position: fixed;
+  right: calc(100% + .75rem);
+  bottom: .25rem;
+  width: max-content;
+  padding: .625rem 1rem;
+  border-radius: 12px;
+  background: #07182ee6;
+  font-size: .9375rem;
+  opacity: 0;
+  transition: opacity .15s ease-out;
+}
+
+.hud-tip.is-shown {
+  opacity: 1;
+}
+
+@media (max-width: 1024px), (max-height: 640px) {
+  .hud {
+    top: auto;
+    bottom: .75rem;
+    right: .75rem;
+    translate: none;
+    width: auto;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: .5rem;
+    padding: .1875rem .1875rem .1875rem 1rem;
+  }
+
+  .hud-route, .hud-tip, .hud-place { display: none; }
 }
 
 .nav-toggle {
@@ -898,26 +986,11 @@ body {
 
   #hero {
     --scene-height: max(45svh, 370px);
-    --horizon: calc(100% - var(--scene-height) / 2 - 1rem);
-    background: linear-gradient(#563397, #ee8082 130px, #ffa25d calc(100% - var(--scene-height)),
-      #ffcf82 var(--horizon), #e69992 calc(var(--horizon) + 1%), #61adc2, var(--color-hero-start));
     padding: 90px 5% var(--scene-height);
     text-align: center;
   }
 
   #hero .container { width: 100%; }
-  .hero-scene {
-    top: calc(100% - var(--scene-height) - 2rem);
-    height: 100%;
-    mask-image: linear-gradient(transparent, black 76px);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hero-scene {
-      height: auto;
-      mask-image: linear-gradient(transparent, black 76px, black 86%, transparent);
-    }
-  }
   .hero-title { font-size: clamp(2rem, 6vw, 3rem); text-wrap: balance; }
   .hero-typing-container { font-size: 1rem; }
   .hero-location { justify-content: center; margin-bottom: .6rem; font-size: 1rem; }
@@ -929,13 +1002,27 @@ body {
 
 }
 
+@media (max-width: 1024px) {
+  .section:not(#hero) {
+    margin-top: 105vh;
+  }
+
+  .project-card, .project-card:first-child {
+    margin-top: 72vh;
+  }
+
+  /* Keeps the last lines clear of the depth gauge. */
+  .footer {
+    padding-bottom: 5rem;
+  }
+}
+
 @media (max-width: 760px) {
   .section:not(#hero) {
     font-size: 1rem;
   }
 
-  .about-content, .experience-card, .education-grid, .skill-category,
-  .project-card, #contact .container, .personal-grid {
+  .about-content, .experience-card, .education-grid, .skill-category, .personal-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 2rem;
   }

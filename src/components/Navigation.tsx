@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import ScrollProgress from './ScrollProgress';
 import { scrollToSection } from './SmoothScroll';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -89,7 +88,6 @@ const Navigation = () => {
       }}
     >
       <a className="skip-link" href="#hero" onClick={scrollTo}>Hoppa till innehållet</a>
-      <ScrollProgress />
       <div className="nav-container">
         <a className="nav-home" href="#hero" onClick={scrollTo} aria-label="Jacob Knuts Johansson – till startsidan">
           Jacob Knuts Johansson

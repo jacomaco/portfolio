@@ -62,9 +62,9 @@ const experience: ExperienceItem[] = [
 
 const Experience = () => {
   return (
-    <section id="experience" className="section bg-light">
+    <section id="experience" className="section place place-left">
       <FadeInSection>
-        <div className="container">
+        <div className="container panel">
           <h2 className="section-title" tabIndex={-1}>Erfarenhet</h2>
           <div className="experience-grid">
             {experience.map((job, index) => (

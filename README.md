@@ -45,6 +45,7 @@ Med min bakgrund som både lärare och egenföretagare kombinerar jag teknisk pr
 
 ## ✨ Funktioner i detta Portfolio
 
+- 🌊 **En sammanhängande 3D-värld:** Varje sektion är en plats över eller under vattenytan, byggd i **Blender** och ritad med **Three.js (WebGPU/WebGL 2)**.
 - 📱 **Responsiv Design:** Optimerad för alla skärmstorlekar (**mobil, surfplatta, desktop**).
 - 🎨 **Modern Estetik:** Glasmorphism-effekter, mjuka gradients och genomtänkt typografi.
 - ⚡ **Hög Prestanda:** Byggd med **Vite 8** för blixtsnabb laddning.

@@ -1,98 +1,7 @@
-import { lazy, Suspense, useState, useEffect, useRef } from 'react';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { useState, useEffect } from 'react';
 import { scrollToSection } from './SmoothScroll';
-import SceneBoundary from './hero-scene/SceneBoundary';
 
 const words: string[] = ['Fullstack Developer', 'MERN-specialist', 'Kreativ Problemlösare'];
-
-const Sunset = lazy(() => import('./hero-scene/Sunset'));
-
-// The About copy glides up once the view is under water. It stays in place if the
-// scene never runs.
-let submerged = '';
-function showAbout(amount: number) {
-  const value = amount.toFixed(4);
-  if (value === submerged) return;
-  submerged = value;
-  document.getElementById('about')?.style.setProperty('--submerged', value);
-}
-
-function HeroBackground() {
-  const progress = useRef(0);
-  const layer = useRef<HTMLDivElement>(null);
-  const [frameHeight, setFrameHeight] = useState<number>();
-  // Don't fetch Three.js for visits that start further down the page.
-  const [visible, setVisible] = useState<boolean | null>(null);
-  useEffect(() => () => showAbout(1), []);
-  useEffect(() => {
-    const hero = document.getElementById('hero')!;
-    const observer = new IntersectionObserver(([entry]) => {
-      setVisible(previous => entry.isIntersecting || (previous === null ? null : false));
-    });
-    const about = document.getElementById('about')!;
-    const scene = layer.current!;
-    observer.observe(scene);
-
-    // Follow ScrollSmoother's visual position, not the native scroll offset.
-    // Stop at the bottom of About so the next divider scrolls away with it.
-    let diveDistance = 0;
-    let sceneTop = 0;
-    let maxShift = 0;
-    const update = (self: ScrollTrigger) => {
-      if (!diveDistance || reducedMotion.matches) return;
-      const distance = self.progress * (self.end - self.start);
-      progress.current = distance / diveDistance;
-      const shift = Math.min(Math.max(0, distance - sceneTop), maxShift);
-      scene.style.transform = `translateY(${shift}px)`;
-    };
-    const measure = (self: ScrollTrigger) => {
-      const heroHeight = hero.offsetHeight;
-      const aboutHeight = about.offsetHeight;
-      sceneTop = scene.offsetTop;
-      // Let the sky blend clear the navbar before the wave covers the lens.
-      diveDistance = Math.max(heroHeight, sceneTop / 0.43);
-      // Preserve the opening composition below the mobile copy, but render
-      // the ocean all the way through About instead of stretching the image.
-      const opening = heroHeight - sceneTop;
-      setFrameHeight(sceneTop ? opening : undefined);
-      scene.style.maxHeight = `${opening + aboutHeight}px`;
-      maxShift = Math.max(0, aboutHeight - sceneTop);
-      update(self);
-    };
-    const trigger = ScrollTrigger.create({
-      trigger: hero,
-      start: 'top top',
-      endTrigger: about,
-      end: 'bottom top',
-      onUpdate: update,
-      onRefresh: measure,
-    });
-    measure(trigger);
-    const syncMotion = () => {
-      scene.style.transform = '';
-      progress.current = 0;
-      measure(trigger);
-    };
-    reducedMotion.addEventListener('change', syncMotion);
-    return () => {
-      reducedMotion.removeEventListener('change', syncMotion);
-      observer.disconnect();
-      trigger.kill();
-    };
-  }, []);
-
-  return (
-    <div ref={layer} className="hero-scene" aria-hidden="true">
-      {visible !== null && (
-        <SceneBoundary>
-          <Suspense fallback={null}>
-            <Sunset heroProgress={progress} frameHeight={frameHeight} visible={visible} onSubmerge={showAbout} />
-          </Suspense>
-        </SceneBoundary>
-      )}
-    </div>
-  );
-}
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -162,7 +71,6 @@ const Hero = () => {
           </div>
         </div>
       </div>
-      <HeroBackground />
     </section>
   );
 };
