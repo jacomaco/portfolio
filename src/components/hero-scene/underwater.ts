@@ -314,7 +314,8 @@ export function createUnderwater({ time, sunX, sunY, skyColor }: {
 
   // A glow around each find. The camera always faces -z, and so do these.
   const createHalo = (k: number) => {
-    const halo = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending })
+    // The glow fills the water in front of the find too, so its corners must not cut it.
+    const halo = new MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: AdditiveBlending })
     const { r, g, b } = new Color(lampColors[k])
     halo.colorNode = Fn(() => {
       const d = length(uv().sub(0.5)).mul(2)
