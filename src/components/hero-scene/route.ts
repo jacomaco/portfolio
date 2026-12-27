@@ -74,6 +74,8 @@ function groundAt(x: number) {
   return ground[ground.length - 1][1]
 }
 
+const clearance = (x: number) => Math.min(-1.4, groundAt(x) + 2.1)
+
 function stationPose(i: number, drift: number, view: View): Pose {
   const s = stations[i]
   const focus = (view.stacked && s.phoneFocus) || s.focus
@@ -93,7 +95,35 @@ export function poseAt(u: number, view: View): Pose {
   const n = clamp(Math.floor(u), 0, 2 * last)
   const t = clamp(u - n)
   const i = n >> 1
-  if (n % 2 === 0) return stationPose(i, t, view)
+  return n % 2 === 0 ? stationPose(i, t, view) : legPose(i, evenPace(i, t, view), view)
+}
+
+// The way to the wreck and the way down to the deep bend around the ground. Look up
+// where to be for the speed to rise and fall evenly along them.
+const bent = [1, 4]
+const samples = 96
+const tables = new WeakMap<View, Record<number, number[]>>()
+function evenPace(i: number, t: number, view: View) {
+  if (!bent.includes(i)) return t
+  let known = tables.get(view)
+  if (!known) tables.set(view, known = {})
+  const table = known[i] ??= (() => {
+    let from = legPose(i, 0, view)
+    let sum = 0
+    return Array.from({ length: samples + 1 }, (_, k) => {
+      const to = legPose(i, k / samples, view)
+      sum += Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z)
+      from = to
+      return sum
+    })
+  })()
+  const goal = smooth(t) * table[samples]
+  let k = 1
+  while (k < samples && table[k] < goal) k++
+  return (k - 1 + clamp((goal - table[k - 1]) / Math.max(1e-6, table[k] - table[k - 1]))) / samples
+}
+
+function legPose(i: number, t: number, view: View): Pose {
   const a = stationPose(i, 1, view)
   const b = stationPose(i + 1, 0, view)
   const down = a.y > 0 && b.y < 0
@@ -104,14 +134,20 @@ export function poseAt(u: number, view: View): Pose {
   if (down || up) {
     // Travel sideways under water, and pass the surface almost straight up or down.
     // Slow around zero, so the wave has time to travel across the lens.
-    along = down ? smooth(t, 0.34, 1) : smooth(t, 0, 0.64)
+    along = down ? smooth(t, 0.2, 1) : smooth(t, 0, 0.8)
     rise = down ? smooth(t, 0, 0.78) : smooth(t, 0.22, 1)
     const level = 1 - 2 * rise
     y = (level > 0 ? a.y : b.y) * Math.abs(level) * (0.4 + 0.6 * level * level)
     if (i === 0) along = rise
   }
   const x = lerp(a.x, b.x, along)
-  if (y < 0) y = Math.max(y, Math.min(-1.4, groundAt(x) + 2.1))
+  if (y < 0) {
+    // Some places lie closer to the ground than a leg may come. Let the margin meet them.
+    const margin = (at: Pose) => Math.max(0, clearance(at.x) - at.y)
+    const lowest = clearance(x) - lerp(margin(a), margin(b), along)
+    const soft = 3 * t * (1 - t)
+    y = Math.min(y < -0.5 ? -0.5 : y, (y + lowest + Math.sqrt((y - lowest) ** 2 + soft * soft)) / 2)
+  }
   return {
     x, y, z: lerp(a.z, b.z, rise), pitch: lerp(a.pitch, b.pitch, rise),
     dusk: lerp(a.dusk, b.dusk, rise), away: lerp(a.away, b.away, rise), haze: lerp(a.haze, b.haze, along), side: lerp(a.side, b.side, along),
@@ -123,5 +159,7 @@ export type Journey = {
   u: number
   /** How far the hero reaches below the screen, on small phones. */
   overhang: number
+  /** Set when the page jumps, since the camera should not fly after it. */
+  jumped: boolean
   wake: () => void
 }

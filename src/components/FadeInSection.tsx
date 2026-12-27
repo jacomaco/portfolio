@@ -1,36 +1,11 @@
-import { useState, useRef, useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useArrival } from './arrival';
 
-interface FadeInSectionProps {
-  children: ReactNode;
-}
-
-const FadeInSection = ({ children }: FadeInSectionProps) => {
-  const [isVisible, setVisible] = useState(false);
-  const domRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          setVisible(true);
-          observer.unobserve(entry.target);
-        }
-      });
-    });
-
-    const currentRef = domRef.current;
-    if (currentRef) observer.observe(currentRef);
-
-    return () => {
-      if (currentRef) observer.unobserve(currentRef);
-    };
-  }, []);
-
+/** Fades in when the reader and the camera are both there. */
+const FadeInSection = ({ children }: { children: ReactNode }) => {
+  const [ref, arrived] = useArrival<HTMLDivElement>();
   return (
-    <div
-      className={`fade-in-section ${isVisible ? 'is-visible' : ''}`}
-      ref={domRef}
-    >
+    <div className={`fade-in-section ${arrived ? 'is-visible' : ''}`} ref={ref}>
       {children}
     </div>
   );

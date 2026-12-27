@@ -3,11 +3,12 @@ import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { Group, HalfFloatType, LinearMipmapLinearFilter, MathUtils, PerspectiveCamera, Plane, Quaternion, Raycaster, RenderTarget, Vector2, Vector3, WebGPUCoordinateSystem, type DirectionalLight, type HemisphereLight, type Mesh, type Object3D } from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { reportCamera } from '../arrival'
 import { getComposition } from './composition'
 import { fill } from './lighting'
 import { configureLoader, getRig, modelUrl, sunDirection } from './models'
 import { lights, setMood } from './mood'
-import { Above, Below, createBeam, cullPlaces, onPage, preloadPlace, Touchable, type Culled, type Rigged } from './places'
+import { Above, Below, createBeam, cullPlaces, isCold, onPage, preloadPlace, Touchable, type Culled, type Rigged } from './places'
 import { DEEP, finds, last, poseAt, shoreAt, shores, stops, STRIDE, type Journey, type View } from './route'
 import { createSea } from './sea'
 import { shoreBand, shoreDepth } from './shoreline'
@@ -107,6 +108,9 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
   const hemisphere = useRef<HemisphereLight>(null)
   const filling = useRef<DirectionalLight>(null)
   const travel = useRef(journey.current.u)
+  const velocity = useRef(0)
+  const warming = useRef(false)
+  useEffect(() => () => reportCamera(), [])
   const region = useRef(-1)
   const nightfall = useRef(dark ? 1 : 0)
   const frameCount = useRef(0)
@@ -204,10 +208,20 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
     const dt = Math.min(delta, 0.08)
     const mouse = pointer.current
     const gap = journey.current.u - travel.current
-    // Native touch scrolling already tracks the finger without smoothing, and a
-    // jump in the menu should not fly through every place on the way.
-    if (!playing || stacked || Math.abs(gap) > 1.6) travel.current = journey.current.u
-    else travel.current += Math.abs(gap) < 0.0001 ? gap : gap * (1 - Math.exp(-7 * delta))
+    // The camera hangs on a spring, so it eases into motion and out of it. The spring
+    // tightens the further behind it falls: however fast the page is scrolled, the
+    // camera is there when the text comes up. A jump in the menu should not fly
+    // through every place on the way.
+    if (!playing || journey.current.jumped) {
+      travel.current = journey.current.u
+      velocity.current = 0
+      journey.current.jumped = false
+    } else {
+      // Small steps, since a dropped frame must not turn into a jolt.
+      const step = Math.min(delta, 1 / 30)
+      velocity.current = MathUtils.damp(velocity.current, gap * (5 + 7 * Math.min(1.4, Math.abs(gap))), 20, step)
+      travel.current += velocity.current * step
+    }
     if (playing) {
       if (mouse.event) {
         mouse.active = true
@@ -219,9 +233,12 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
       mouse.y = dampPointer(mouse.y, mouse.targetY, dt)
     }
     const u = travel.current
+    reportCamera(u)
     const pose = poseAt(u, route)
     const station = MathUtils.clamp(Math.round((u - 0.5) / 2), 0, last)
-    if (station !== reached) setReached(station)
+    // Loading and preparing a place takes a moment, so do it at rest and not on the way.
+    const resting = Math.floor(u) % 2 === 0
+    if (station !== reached && (resting || Math.abs(station - reached) > 1)) setReached(station)
 
     const yaw = -mouse.x * Math.min(0.032, 0.018 * aspect)
     const tilt = mouse.y * 0.014 * MathUtils.smoothstep(Math.abs(pose.y), 0.1, 1.2)
@@ -246,6 +263,11 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
     // Only draw both sides while a wave can intersect the camera's field of view.
     above.current.visible = camera.position.y > -1
     dive.current.visible = camera.position.y < 1 + 1.55 * (size.height / height - 1)
+    // A place on the other side of the surface is drawn once out of sight, or its
+    // shaders would hold up the view just as the lens breaks the surface.
+    warming.current = resting && !above.current.visible && isCold(culled, above.current)
+    if (warming.current) above.current.visible = true
+    if (resting && !dive.current.visible && isCold(culled, dive.current)) dive.current.visible = true
     sea.underwater.descent.value = Math.max(0, -camera.position.y * 0.12)
     sea.underwater.haze.value = pose.haze
     // The reef sits below every line of sight that still crosses the waterline.
@@ -338,14 +360,19 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
 
     // The light only exists where the lighthouse is.
     if (beam.current) {
-      beam.current.visible = at === 1 && !!rigged.Beacon
-      if (beam.current.visible) light.point(beam.current, rigged.Beacon!, play.current.turn, 0.42 + 0.5 * night + 1.1 * play.current.beam, camera.position)
+      beam.current.visible = (at === 1 || warming.current) && !!rigged.Beacon
+      if (beam.current.visible) light.point(beam.current, rigged.Beacon!, play.current.turn, warming.current ? 0 : 0.42 + 0.5 * night + 1.1 * play.current.beam, camera.position)
     }
+
+    if (warming.current) sunlight.current.shadow.needsUpdate = true
 
     if (!playing) return
     const t = sea.uniforms.time.value += dt
     invalidate()
-    if (!above.current.visible) return
+    if (!above.current.visible) {
+      frameCount.current = 0
+      return
+    }
     // The palm sways slowly, so its shadow can skip every other frame.
     const { shadow } = sunlight.current
     shadow.needsUpdate = frameCount.current++ % 2 === 0
@@ -399,7 +426,7 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
   useFrame(({ gl, scene }) => {
     const renderer = gl as unknown as WebGPURenderer
     const hidden = [water.current, shore.current, dive.current, heavens.current]
-    if (!view || camera.position.y <= 0) return
+    if (!view || (camera.position.y <= 0 && !warming.current)) return
     mirrorCamera.position.copy(camera.position).setY(-camera.position.y)
     mirrorCamera.rotation.set(-camera.rotation.x, camera.rotation.y, 0, 'YXZ')
     mirrorCamera.updateMatrixWorld()
@@ -475,6 +502,11 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
           <planeGeometry args={[2, 2]} />
         </mesh>
       </group>
+      {/* Outside the group, since every material is prepared anew when a light goes out. */}
+      <hemisphereLight ref={hemisphere} />
+      <directionalLight ref={filling} {...fill} />
+      <directionalLight ref={sunlight} castShadow shadow-radius={2.5}
+        shadow-mapSize={size.width < 768 ? 1024 : 2048} shadow-bias={-0.0006} shadow-normalBias={0.03} />
       <group ref={above}>
         <mesh ref={heavens} material={sea.heavens} frustumCulled={false} renderOrder={-1}>
           <planeGeometry args={[2, 2]} />
@@ -495,10 +527,6 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
             </mesh>
           ))}
         </group>
-        <hemisphereLight ref={hemisphere} />
-        <directionalLight ref={filling} {...fill} />
-        <directionalLight ref={sunlight} castShadow shadow-radius={2.5}
-          shadow-mapSize={size.width < 768 ? 1024 : 2048} shadow-bias={-0.0006} shadow-normalBias={0.03} />
         <group ref={home}>
           <group {...view.island}>
             <primitive object={rig.island} />

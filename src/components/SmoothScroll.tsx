@@ -49,6 +49,15 @@ const SmoothScroll = ({ children }: { children: ReactNode }) => {
   );
 };
 
+// The next place along the route is worth the ride. The reader can always take over.
+const rideTo = (smoother: ScrollSmoother, top: number) => {
+  const ride = gsap.to(smoother, { scrollTop: top, duration: 2.6, ease: 'sine.inOut', overwrite: true, onComplete: () => stop.abort() });
+  const stop = new AbortController();
+  for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
+    window.addEventListener(type, () => { ride.kill(); stop.abort(); }, { passive: true, signal: stop.signal });
+  }
+};
+
 const fadeTo = async (smoother: ScrollSmoother, top: number) => {
   const layers = document.querySelectorAll('.world, #smooth-wrapper');
   const out = [...layers].map(layer => layer.animate({ opacity: [1, 0] }, { duration: 200, easing: 'ease-in', fill: 'forwards' }));
@@ -74,8 +83,10 @@ export const scrollToSection = (event: MouseEvent<HTMLAnchorElement>) => {
   if (smoother) {
     const top = sectionTop(target);
     // Rushing past every place on the way would only be a blur. Fade over instead.
-    if (animate && Math.abs(top - smoother.scrollTop()) > 2.6 * window.innerHeight) fadeTo(smoother, top);
-    else smoother.scrollTo(top, animate);
+    const distance = Math.abs(top - smoother.scrollTop()) / window.innerHeight;
+    if (!animate) smoother.scrollTo(top, false);
+    else if (distance > 3.8) fadeTo(smoother, top);
+    else rideTo(smoother, top);
     return;
   }
 

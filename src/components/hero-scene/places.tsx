@@ -39,6 +39,12 @@ function useCulling(object: Object3D | undefined, culled: Culled, x: number, rea
   }, [object, culled, x, reach, invalidate])
 }
 
+/** Whether something in this half of the world has yet to be drawn a first time. */
+export function isCold(culled: Culled, half: Object3D) {
+  for (const [object, entry] of culled) if (entry.warm < 2 && object.parent === half) return true
+  return false
+}
+
 /** Hides the places that are out of range. Each one is drawn once off screen as it
  *  arrives, so its shaders are ready before the camera gets there. */
 export function cullPlaces(culled: Culled, x: number) {

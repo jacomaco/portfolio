@@ -39,7 +39,7 @@ const gaugeView = { slope: 0.42, aspect: 1.6, stacked: false, heroHeight: 3.2, h
 const World = () => {
   const layer = useRef<HTMLDivElement>(null);
   const gauge = useRef<Gauge>(null);
-  const journey = useRef<Journey>({ u: 0, overhang: 0, wake: () => {} });
+  const journey = useRef<Journey>({ u: 0, overhang: 0, jumped: false, wake: () => {} });
   const reduced = useMedia(reducedMotion);
   const stacked = useMedia(stackedLayout);
   const dark = useDarkTheme();
@@ -60,10 +60,13 @@ const World = () => {
     // Where on the page each place begins and ends, and where it pauses in between
     let places: { from: number; to: number; rests: number[] }[] = [];
     let heroHeight = 0;
+    let previous: number | undefined;
 
     const update = (self: ScrollTrigger) => {
       if (!places.length) return;
       const scroll = self.progress * (self.end - self.start);
+      if (previous === undefined || Math.abs(scroll - previous) > 1.5 * innerHeight) journey.current.jumped = true;
+      previous = scroll;
       let i = 0;
       while (i < last && scroll >= places[i + 1].from) i++;
       const { from, to, rests } = places[i];
@@ -74,8 +77,11 @@ const World = () => {
           // Glide from one find to the next, and stay a while at each.
           let k = 0;
           while (k < rests.length - 2 && scroll > rests[k + 1]) k++;
-          drift = (k + smooth(scroll, rests[k] + 0.12 * (rests[k + 1] - rests[k]), rests[k + 1] - 0.12 * (rests[k + 1] - rests[k]))) / (rests.length - 1);
-        }
+          // Be there as the next card comes into view.
+          const [leave, arrive] = stacked ? [0.2, 0.82] : [0.04, 0.57];
+          const step = rests[k + 1] - rests[k];
+          drift = (k + smooth(scroll, rests[k] + leave * step, rests[k] + arrive * step)) / (rests.length - 1);
+        } else drift = smooth(drift);
         u = 2 * i + Math.min(0.9999, drift);
         if (still) u = 2 * i + (rests.length > 1 ? Math.min(0.9999, Math.round(drift * (rests.length - 1)) / (rests.length - 1)) : 0);
       } else {
@@ -100,9 +106,10 @@ const World = () => {
       places = sections.map((section, i) => {
         const top = section.offsetTop;
         const bottom = top + section.offsetHeight;
-        // Arrive before the text does, and leave once most of it has passed.
-        const from = i === 0 ? 0 : top - 0.82 * height;
-        const to = i === last ? range : i === 0 ? 0.06 * height : bottom - 0.7 * height;
+        // Arrive just as the text comes into view, and set off when its end does. On
+        // small screens the text covers the place, so leave a little earlier.
+        const from = i === 0 ? 0 : top - (i > 1 ? 0.82 : 0.3) * height;
+        const to = i === last ? range : i === 0 ? 0.06 * height : bottom - (stacked ? 1.05 : 0.85) * height;
         const origin = section.getBoundingClientRect().top;
         const rests = [...section.querySelectorAll('[data-rest]')].map(element => {
           const box = element.getBoundingClientRect();
