@@ -30,7 +30,7 @@ const stations: Station[] = [
   { focus: 0, drift: 0, y: 3.2, z: 14, pitch: 0, depth: 14, side: 0, dusk: 0 },
   { focus: 0, drift: 0, y: -3.2, z: 12.8, pitch: -0.045, depth: 14, side: 0, dusk: 0 },
   { focus: 34, drift: 6, y: -9.6, z: 11.4, pitch: -0.09, depth: 15.5, side: 0.46, dusk: 0, haze: 0.42 },
-  { focus: 84, drift: 0.8, y: 2.9, z: 14, pitch: 0.13, depth: 18.5, side: -0.46, dusk: 0.3 },
+  { focus: 84, drift: 0.8, y: 2.9, z: 14, pitch: 0.15, depth: 18.5, side: -0.46, dusk: 0.3 },
   { focus: 125.5, drift: 6, y: -5.5, z: 12.6, pitch: -0.1, depth: 13, side: 0.46, dusk: 0, haze: 0.4 },
   { focus: DEEP, drift: STRIDE * (finds - 1), y: -31, z: 12.6, pitch: -0.07, depth: 12, side: -0.48, dusk: 0, haze: 0.62 },
   { focus: 237.4, drift: 0.6, phoneFocus: 236, y: 2.2, z: 14, pitch: -0.03, depth: 12, side: 0.5, dusk: 1 },
