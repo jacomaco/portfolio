@@ -9,6 +9,7 @@ import url from '../../assets/hero-reef.glb?url'
 import { mood } from './mood'
 import { lensVertex, noise, spectrum, type Float, type Vec2, type Vec3 } from './optics'
 import { DEEP, finds, STRIDE } from './route'
+import { createShoal, shoalCount } from './shoal'
 
 export const reefUrl = url
 
@@ -38,9 +39,8 @@ export function createUnderwater({ time, sunX, sunY, skyColor }: {
   const lampNodes = uniformArray<'vec4'>(lamps, 'vec4')
   const torch = uniform(new Vector3(0, 0, -1))
   const torchPower = uniform(0)
-  // The colony that is being pointed at, and the fright that scatters the fish
+  // The colony that is being pointed at
   const colony = Array.from({ length: 6 }, () => uniform(0))
-  const fright = uniform(0)
   const shoalAt = uniform(new Vector3())
   const shoalSize = uniform(1)
   // Towards the sun as seen from below. Refraction lifts even a setting sun to
@@ -268,34 +268,33 @@ export function createUnderwater({ time, sunX, sunY, skyColor }: {
     return kelp
   }
 
-  // One draw call holds the whole shoal. Every fish finds its own way along a loop.
+  // One draw call holds the whole shoal. shoal.ts decides where each fish goes.
+  const school = createShoal()
   const fishPosition = varyingProperty('vec3', 'vFish')
   const fishNormal = varyingProperty('vec3', 'vFishNormal')
   const fish = new MeshBasicNodeMaterial({ ...solid, side: DoubleSide })
+  const bodies = uniformArray<'vec4'>(school.bodies, 'vec4')
+  const headings = uniformArray<'vec4'>(school.headings, 'vec4')
+  const shapes = uniformArray<'vec4'>(school.shapes, 'vec4')
   fish.vertexNode = Fn(() => {
-    const id = float(instanceIndex)
-    const random = (k: number) => fract(sin(id.mul(12.99).add(k * 78.23)).mul(43758.55))
-    // Two shoals pass each other at different distances.
-    const second = floor(id.div(shoal * 0.62)).min(1).toVar()
-    const angle = time.mul(mix(0.085, -0.062, second)).add(random(1).sub(0.5).mul(mix(0.62, 0.42, second))).add(mix(4.1, 1.2, second)).toVar()
-    const reach = mix(vec2(8.2, 3.6), vec2(10.5, 3.2), second).toVar()
-    const way = mix(float(1), float(-1), second)
-    const heading = normalize(vec3(sin(angle).negate().mul(reach.x), 0, cos(angle).mul(reach.y))).mul(way).toVar()
-    const side = cross(heading, vec3(0, 1, 0)).toVar()
-    const center = vec3(cos(angle).mul(reach.x).add(1), sin(angle.mul(2)).mul(0.45), sin(angle).mul(reach.y)).add(mix(vec3(0, -4.5, 0.6), vec3(0, -3.3, -6.5), second)).toVar()
-    // Something startled them: the shoal bursts open and closes again.
-    const spread = fright.mul(1.7).add(1).toVar()
-    center.addAssign(side.mul(random(2).sub(0.5).mul(2.1)).mul(spread))
-    center.addAssign(shoalAt)
-    center.y.addAssign(random(3).sub(0.5).mul(1.5).mul(spread).add(sin(time.mul(0.9).add(id)).mul(0.07)))
-    const size = random(4).mul(0.2).add(0.4).mul(shoalSize)
+    const at = bodies.element(instanceIndex).toVar()
+    const course = headings.element(instanceIndex).toVar()
+    const shape = shapes.element(instanceIndex).toVar()
+    const heading = course.xyz.toVar()
+    const level = normalize(cross(heading, vec3(0, 1, 0))).toVar()
+    const rise = cross(level, heading).toVar()
+    // Lean into the turn
+    const lean = shape.x.mul(0.9)
+    const side = level.mul(cos(lean)).sub(rise.mul(sin(lean))).toVar()
+    const up = rise.mul(cos(lean)).add(level.mul(sin(lean))).toVar()
     const body = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz.toVar()
-    // A travelling wave along the spine that grows towards the tail
+    // A travelling wave along the spine that grows towards the tail, on top of the
+    // curve that the whole body takes in a turn
     const tail = float(0.5).sub(body.x)
-    const swing = sin(time.mul(random(5).mul(3).add(7)).add(id.mul(2.4)).add(body.x.mul(5.5))).mul(tail.mul(tail)).mul(0.13)
-    const world = center.add(heading.mul(body.x).add(vec3(0, 1, 0).mul(body.y)).add(side.mul(body.z.add(swing))).mul(size)).toVar()
+    const swing = sin(at.w.add(body.x.mul(5.5))).mul(course.w).add(shape.x).mul(tail.mul(tail))
+    const world = at.xyz.add(shoalAt).add(heading.mul(body.x).add(up.mul(body.y)).add(side.mul(body.z.add(swing))).mul(shape.y.mul(shoalSize))).toVar()
     fishPosition.assign(world)
-    fishNormal.assign(heading.mul(normalGeometry.x).add(vec3(0, 1, 0).mul(normalGeometry.y)).add(side.mul(normalGeometry.z)))
+    fishNormal.assign(heading.mul(normalGeometry.x).add(up.mul(normalGeometry.y)).add(side.mul(normalGeometry.z)))
     return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(world, 1))
   })()
   fish.colorNode = submerged(tint, normalize(fishNormal), fishPosition, 0.5)
@@ -373,7 +372,7 @@ export function createUnderwater({ time, sunX, sunY, skyColor }: {
     return known
   }
   return {
-    backdrop, veil, halos, descent, haze, sunBelow, lamps, torch, torchPower, colony, fright, shoalAt, shoalSize,
+    backdrop, veil, halos, descent, haze, sunBelow, lamps, torch, torchPower, colony, school, shoalAt, shoalSize,
     /** Hands out materials by the names from Blender. */
     dress(scene: Object3D, floorDepth = 7.1) {
       scene.traverse(object => {
@@ -390,7 +389,7 @@ export function createUnderwater({ time, sunX, sunY, skyColor }: {
         const order = nearToFar.findIndex(part => (object.parent?.name === 'Flank' ? 'Flank' : object.name).endsWith(part))
         object.renderOrder = name === 'Jelly' ? 2.95 : 2 + 0.1 * Math.max(0, order)
         object.frustumCulled = name === 'Reef' || name === 'Lamp'
-        if (name === 'Fish') object.count = shoal
+        if (name === 'Fish') object.count = shoalCount
         if (name === 'Jelly') object.count = 16
       })
       return scene
@@ -400,7 +399,6 @@ export function createUnderwater({ time, sunX, sunY, skyColor }: {
     },
   }
 }
-const shoal = 46
 const nearToFar = ['Corals', 'Anchor', 'Kelp', 'Flank', 'Rocks', 'Fish', 'Seabed', 'Terrain']
 
 // Snell's law for the direction towards the sun.

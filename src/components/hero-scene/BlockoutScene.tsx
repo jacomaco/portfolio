@@ -1,13 +1,13 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
-import { Group, HalfFloatType, LinearMipmapLinearFilter, MathUtils, PerspectiveCamera, Quaternion, RenderTarget, Vector3, type DirectionalLight, type HemisphereLight, type Mesh, type Object3D } from 'three'
+import { Group, HalfFloatType, LinearMipmapLinearFilter, MathUtils, PerspectiveCamera, Plane, Quaternion, Raycaster, RenderTarget, Vector2, Vector3, WebGPUCoordinateSystem, type DirectionalLight, type HemisphereLight, type Mesh, type Object3D } from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { getComposition } from './composition'
 import { fill } from './lighting'
 import { configureLoader, getRig, modelUrl, sunDirection } from './models'
 import { lights, setMood } from './mood'
-import { Above, beamPower, Below, createBeam, cullPlaces, onPage, preloadPlace, Touchable, type Culled, type Rigged } from './places'
+import { Above, Below, createBeam, cullPlaces, onPage, preloadPlace, Touchable, type Culled, type Rigged } from './places'
 import { DEEP, finds, last, poseAt, shoreAt, shores, stops, STRIDE, type Journey, type View } from './route'
 import { createSea } from './sea'
 import { shoreBand, shoreDepth } from './shoreline'
@@ -17,9 +17,12 @@ import { lampAt, reefUrl, refractSun } from './underwater'
 const toTexture = new Vector3(0.5, -0.5, 0.5)
 const sideways = new Vector3(1, 0, 0)
 const forwards = new Vector3(0, 0, 1)
-const upwards = new Vector3(0, 1, 0)
 const turn = new Quaternion()
 const aim = new Vector3()
+const aimAt = new Vector2()
+const caster = new Raycaster()
+const surface = new Plane()
+const up = new Vector3(0, 1, 0)
 
 function dampPointer(current: number, target: number, dt: number) {
   if (current === target) return target
@@ -111,7 +114,7 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
   const shore = useRef<Group>(null)
   const [culled] = useState<Culled>(() => new Map())
   const [rigged] = useState<Rigged>(() => ({}))
-  const play = useRef({ glance: -9, beam: 0, fright: 0, focus: -1 })
+  const play = useRef({ glance: -9, beam: 0, spin: 0.42, turn: 0.9, focus: -1 })
   const mirrorCamera = useMemo(() => new PerspectiveCamera(), [])
   const mirror = useMemo(() => new RenderTarget(1, 1, {
     type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter,
@@ -125,7 +128,7 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
     sea.surf.dispose()
   }, [sea])
   const light = useMemo(() => createBeam(), [])
-  useEffect(() => () => { light.geometry.dispose(); light.material.dispose() }, [light])
+  useEffect(() => () => { light.dispose() }, [light])
   useSteadyFrames(playing)
 
   // Places join the scene one leg ahead of the camera, and then stay.
@@ -158,7 +161,9 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
       else reset()
     }
     const startle = (event: MouseEvent) => {
-      if (!onPage(event) && camera.position.y < 0) play.current.fright = 1
+      if (onPage(event) || camera.position.y >= 0) return
+      caster.setFromCamera(aimAt.set(2 * event.clientX / size.width - 1, 1 - 2 * event.clientY / size.height), camera)
+      sea.underwater.school.startle(caster.ray, sea.underwater.shoalAt.value)
     }
     const controller = new AbortController()
     const options = { passive: true, signal: controller.signal }
@@ -172,7 +177,7 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
       reset()
       mouse.x = mouse.y = 0
     }
-  }, [camera, playing])
+  }, [camera, playing, sea, size.width, size.height])
 
   // The highlighted group of skills lights up its coral.
   const picked = useRef(-1)
@@ -311,8 +316,7 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
     const spot = camera.position.x < 21 ? 0 : camera.position.x < 84 ? 1 : camera.position.x < 150 ? 2 : 3
     underwater.shoalAt.value.set([0, 44, 127, 182][spot], [0, -4.6, -0.6, -27][spot], [0, -1, 0, -3][spot])
     underwater.shoalSize.value = spot === 3 ? 0 : 1 - MathUtils.smoothstep(Math.abs(camera.position.x - underwater.shoalAt.value.x), 13, 20)
-    play.current.fright *= Math.exp(-0.9 * dt)
-    underwater.fright.value = play.current.fright
+    if (playing && dive.current.visible && underwater.shoalSize.value > 0) underwater.school.step(dt)
 
     // The torch is lit in the deep. Without a mouse it searches out the find.
     const deep = MathUtils.smoothstep(-camera.position.y, 11, 24)
@@ -332,6 +336,12 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
       glow.value = playing ? MathUtils.damp(glow.value, target, 6, dt) : target
     })
 
+    // The light only exists where the lighthouse is.
+    if (beam.current) {
+      beam.current.visible = at === 1 && !!rigged.Beacon
+      if (beam.current.visible) light.point(beam.current, rigged.Beacon!, play.current.turn, 0.42 + 0.5 * night + 1.1 * play.current.beam, camera.position)
+    }
+
     if (!playing) return
     const t = sea.uniforms.time.value += dt
     invalidate()
@@ -340,9 +350,11 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
     const { shadow } = sunlight.current
     shadow.needsUpdate = frameCount.current++ % 2 === 0
     if (region.current === 1) {
-      play.current.beam *= Math.exp(-0.35 * dt)
-      if (beam.current) beam.current.rotation.y += dt * (0.42 + 3.4 * play.current.beam)
-      beamPower.value = 0.16 + 0.34 * night + 0.5 * play.current.beam
+      // A click gives the light full power and speed, and then it settles again.
+      const { current: p } = play
+      p.beam *= Math.exp(-0.3 * dt)
+      p.spin = MathUtils.damp(p.spin, 0.42 + 2.6 * p.beam, 3, dt)
+      p.turn += p.spin * dt
       return
     }
     if (region.current === 2) {
@@ -386,11 +398,12 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
   // left out, since the water shader evaluates the same gradient analytically.
   useFrame(({ gl, scene }) => {
     const renderer = gl as unknown as WebGPURenderer
-    const hidden = [water.current, shore.current, dive.current, heavens.current, beam.current]
+    const hidden = [water.current, shore.current, dive.current, heavens.current]
     if (!view || camera.position.y <= 0) return
     mirrorCamera.position.copy(camera.position).setY(-camera.position.y)
     mirrorCamera.rotation.set(-camera.rotation.x, camera.rotation.y, 0, 'YXZ')
     mirrorCamera.updateMatrixWorld()
+    clipAtSurface(mirrorCamera, renderer.coordinateSystem)
     sea.uniforms.mirrorMatrix.value.makeTranslation(0.5, 0.5, 0.5).scale(toTexture)
       .multiply(mirrorCamera.projectionMatrix).multiply(mirrorCamera.matrixWorldInverse)
     const shown = hidden.map(object => object?.visible)
@@ -497,7 +510,9 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
         <Suspense fallback={null}>
           {near(3) && (
             <Above place="lighthouse" culled={culled} x={84} rigged={rigged}>
-              <Beam beam={beam} light={light} rigged={rigged} />
+              <group ref={beam} visible={false}>
+                <primitive object={light.object} />
+              </group>
             </Above>
           )}
         </Suspense>
@@ -510,7 +525,13 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
           onTouch={() => { play.current.glance = sea.uniforms.time.value }} />
       )}
       {stops[reached].id === 'education' && (
-        <Touchable position={[83.6, 8.6, -5.7]} radius={4} hint="Snurra på fyrljuset" onHint={onHint} onTouch={() => { play.current.beam = 1 }} />
+        <Touchable position={[83.6, 7, -5.7]} radius={[3, 6, 3]} hint="Snurra på fyrljuset" onHint={onHint}
+          onTouch={() => {
+            if (playing) play.current.beam = 1
+            // Turn it a step at a time when nothing else moves.
+            else play.current.turn += 0.6
+            invalidate()
+          }} />
       )}
       {stops[reached].id === 'projects' && Array.from({ length: finds }, (_, k) => (
         <Touchable key={k} position={[DEEP + k * STRIDE, -32.2, 0.6]} radius={2.4} hint="Öppna fyndet"
@@ -527,28 +548,26 @@ export default function BlockoutScene({ playing, journey, frame, heroFrame, dark
   )
 }
 
+/** Moves the near plane to the surface, so what stands below it is not reflected. */
+function clipAtSurface(mirrored: PerspectiveCamera, system: PerspectiveCamera['coordinateSystem']) {
+  mirrored.coordinateSystem = system
+  mirrored.updateProjectionMatrix()
+  const { elements: e } = mirrored.projectionMatrix
+  const { normal } = surface.set(up, 0).applyMatrix4(mirrored.matrixWorldInverse)
+  const scale = 1 / (normal.x * (Math.sign(normal.x) + e[8]) / e[0] + normal.y * (Math.sign(normal.y) + e[9]) / e[5]
+    - normal.z + surface.constant * (1 + e[10]) / e[14])
+  e[2] = normal.x * scale
+  e[6] = normal.y * scale
+  e[10] = normal.z * scale + (system === WebGPUCoordinateSystem ? 0 : 1)
+  e[14] = surface.constant * scale
+  mirrored.projectionMatrixInverse.copy(mirrored.projectionMatrix).invert()
+}
+
 const rests = new WeakMap<Object3D, number>()
 function gullRest(node: Object3D) {
   const rest = rests.get(node) ?? node.position.y
   rests.set(node, rest)
   return rest
-}
-
-/** Hangs the beam on the lamp. The skerry is scaled, so follow its world position. */
-function Beam({ beam, light, rigged }: { beam: RefObject<Group | null>; light: ReturnType<typeof createBeam>; rigged: Rigged }) {
-  useLayoutEffect(() => {
-    if (!rigged.Beacon || !beam.current) return
-    rigged.Beacon.updateWorldMatrix(true, false)
-    beam.current.position.setFromMatrixPosition(rigged.Beacon.matrixWorld)
-    beam.current.quaternion.setFromAxisAngle(upwards, 0.9)
-  }, [beam, rigged])
-  return (
-    <group ref={beam}>
-      {[0, Math.PI].map(angle => (
-        <mesh key={angle} rotation-y={angle} geometry={light.geometry} material={light.material} renderOrder={5} frustumCulled={false} />
-      ))}
-    </group>
-  )
 }
 
 // The same actions exist as ordinary controls in the page.
