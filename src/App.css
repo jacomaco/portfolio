@@ -215,10 +215,15 @@ body {
 /* Every section is a place on the route. The space above it is the journey there,
    when only the scene is in view. */
 .section:not(#hero) {
-  margin-top: 120vh;
+  margin-top: 230vh;
   min-height: 100vh;
   display: grid;
   align-content: center;
+}
+
+/* The reef lies right below the island, so the first text need not wait. */
+#about.section {
+  margin-top: 20vh;
 }
 
 .panel {
@@ -612,7 +617,7 @@ body {
 .project-card {
   display: grid;
   gap: 1.5rem;
-  margin-top: 24vh;
+  margin-top: 80vh;
 }
 
 .project-card:first-child {
@@ -1004,11 +1009,15 @@ body {
 
 @media (max-width: 1024px) {
   .section:not(#hero) {
-    margin-top: 105vh;
+    margin-top: 165vh;
+  }
+
+  #about.section {
+    margin-top: 12vh;
   }
 
   .project-card, .project-card:first-child {
-    margin-top: 72vh;
+    margin-top: 95vh;
   }
 
   /* Keeps the last lines clear of the depth gauge. */
@@ -1053,8 +1062,12 @@ body {
     transition: opacity .35s ease-out, transform .35s ease-out;
   }
 
-  .fade-in-section:is(.is-visible, :focus-within) {
+  .fade-in-section:is(.is-visible, :has(:focus-visible)) {
     opacity: 1;
     transform: none;
+  }
+
+  .fade-in-section:not(.is-visible, :has(:focus-visible)) {
+    pointer-events: none;
   }
 }
